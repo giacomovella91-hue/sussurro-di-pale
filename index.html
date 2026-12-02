@@ -2931,7 +2931,7 @@ const STR2={
  zscintilla:['strana','telas','Scintilla ribelle','Un dardo su quattro rimbalza su un altro nemico. Ogni tanto rimbalza su di te.'],
  // ---- Serc ----
  zparafulmine:['comune','serc','Parafulmine','Il fulmine ama il metallo: +40% a soldati, guardie e balestrieri, -20% alle bestie.'],
- zbollettino:['assurda','serc','Previsioni del tempo','All’alba sai se oggi piove. Con la pioggia il fulmine fa il doppio. Nei giorni secchi costa il doppio.'],
+ zbollettino:['assurda','serc','Previsioni del tempo','All’alba sai se oggi pioverà. Sotto la pioggia il fulmine fa il doppio. All’asciutto costa il doppio.'],
  // ---- Meanas ----
  zesca:['strana','meanas','Esca ladra','Le esche frugano nelle tasche dei nemici vicini e lasciano cadere monete e oggetti. Ogni tanto frugano nelle tue.'],
  zinsulti:['comune','meanas','Illusioni maleducate','Le esche insultano: attirano i nemici da lontanissimo, anche quelli che dormivano.'],
@@ -2994,7 +2994,7 @@ cast=function(slot){const w=G&&G.eq[slot];if(!w||!VIA[w]||state!=='play'||!G.vx|
  if(zs(w,'zrocca')&&S.chiuso&&S.chiuso[w]===G.day)return rifiuta(W[w].n+' tace: la rocca è caduta');
  if(zs(w,'zmezzanotte')&&!G.dg&&G.tday>=70&&G.tday<80)return rifiuta('Mezzogiorno: non risponde','#fff2a8');
  if(zs(w,'zgemelli')&&!(cds[w]>0)&&!(P.silence>0)&&P.mp>=c0&&R()<.5){P.mp-=c0;cds[w]=d0;lastCast[w]=time;ftext(P.x,P.y-20,'Oponn ride: niente','#e8c050',10);return}
- if(zs(w,'zbollettino')){if(S.pioggia)zm*=2;else Wd.cost*=2}
+ if(zs(w,'zbollettino')){if(typeof piove==='function'?piove():S.pioggia)zm*=2;else Wd.cost*=2}
  if(zs(w,'zmezzanotte')&&!G.dg&&G.tday>=191&&G.tday<201)zm*=3;
  if(zs(w,'znostalgia')){S.casa=S.casa||{};const bi=G.dg?9:biomeAt(P.x,P.y);if(S.casa[w]==null)S.casa[w]=bi;zm*=bi===S.casa[w]?1.3:.9}
  if(zs(w,'zmaledetto'))zm*=1+.12*yMaledette();
@@ -3099,7 +3099,7 @@ mgmtTick=function(dt){_mTickY(dt);if(state!=='play'||!G||!P||!G.vx)return;
 /* ---------- l'alba ---------- */
 const _dailyTickY=dailyTick;
 dailyTick=function(){_dailyTickY();if(!G||!G.vx)return;const S=SZ(),A=typeof AS==='function'?AS():null,rep=[];
- if(zAny('zbollettino')){S.pioggia=R()<.4;rep.push(S.pioggia?'Oggi piove: Serc canta':'Giornata secca: Serc costa il doppio')}
+ if(zAny('zbollettino')){S.pioggia=typeof meteoOggi==='function'?meteoOggi():R()<.4;rep.push(S.pioggia?'Oggi pioverà: Serc canterà sotto la pioggia':'Oggi non pioverà: Serc costerà il doppio')}
  if(zAny('zcaserma')){const n=G.mercs.filter(m=>['covo','escort','mission','injured'].includes(m.status)).length;if(n){G.coins=Math.max(0,G.coins-n);rep.push('Magia da caserma: '+n+' monete ai mercenari')}}
  if(A&&A.rocca!=null)for(const w of G.warrens)if(zs(w,'zrocca')){if(A.persa){S.chiuso=S.chiuso||{};S.chiuso[w]=G.day;rep.push(W[w].n+' tace: la rocca è caduta')}else wxpAdd(w,4)}
  if(zs('hood','zeredi')){const t=ents.find(e=>e.thr&&!e.dead&&e.team==='a');if(t){t.dead=1;const v=Math.min(G.coins,8);G.coins-=v;rep.push('Uno degli eredi se ne va, con '+v+' monete')}}
@@ -3111,7 +3111,7 @@ const _drawY=draw;
 draw=function(){_drawY();if(state==='title'||!G||!P)return;
  if(Z.falo)for(const f of Z.falo){const X=Math.round(f.x-cam.x),Y=Math.round(f.y-cam.y);px(cx,X-2,Y-1,'#5a3a20',5,2);px(cx,X-1,Y-4+Math.round(Math.sin(time*9+f.x)),'#ff9a40',3,3);glow(f.x,f.y-2,16,'rgba(255,154,64,1)',.25)}
  if(time<(Z.notteT||0)){cx.globalAlpha=.3;cx.fillStyle='#08061a';cx.fillRect(0,0,VW,VH);cx.globalAlpha=1}
- const S=G.stz;if(S&&S.pioggia&&!G.dg&&zAny('zbollettino')){cx.fillStyle='rgba(160,190,230,.45)';for(let i=0;i<40;i++){const x=(i*97+time*60)%VW,y=(i*53+time*260)%VH;cx.fillRect(Math.round(x),Math.round(y),1,4)}}};
+ const S=G.stz;if(typeof piove!=='function'&&S&&S.pioggia&&!G.dg&&zAny('zbollettino')){cx.fillStyle='rgba(160,190,230,.45)';for(let i=0;i<40;i++){const x=(i*97+time*60)%VW,y=(i*53+time*260)%VH;cx.fillRect(Math.round(x),Math.round(y),1,4)}}};
 
 Object.assign(window.__dbg,{STR,STR2,SZ,zs,cast,dmg,kill,hurtPlayer,healP,recalc,dailyTick,candidates,sigApplica,drink,fragment,chestOpen,aim,isNight,mgmtLethal,makeBoss});
 
@@ -3359,7 +3359,174 @@ covoAction=function(t){const d=t.dataset,a=d.a,D=DM();if(!a||a.slice(0,3)!=='dom
 if(window.__dbg)Object.assign(window.__dbg,{DM,DOM_T,DOM_MIN,ADT,domTalk,domAcquista,domReq,domMie,domDi,domNome,domRend,domMinaccia,domPerdi,domBattaglia,domNuovoAdepto,domAssegna,domRichiesta,domConcedi,domRifiuta,domEredita,domDifese,domHTML,dailyTick,genWorld,metaDeath,folCap});
 
 </script>
-<script>if(typeof viaHTML!=='function'||typeof AR!=='function'||typeof IM!=='function'||typeof SZ!=='function'||typeof AS!=='function'||typeof yRaggio!=='function'||typeof DM!=='function'||typeof FUS==='undefined'||typeof __dbg==='undefined')window.__showErr('Caricamento incompleto: '+[typeof __dbg,typeof FUS,typeof viaHTML].join(','));</script>
+<script>
+/* =====================================================================
+   REAZIONI ED ELEMENTI (passo 5 del piano, file reazioni.js)
+   Ogni magia ha un elemento: Telas fuoco, Serc fulmine, Meanas e Rashan
+   ombra, D'riss pietra, Thyr luce, Denul vita, Hood morte. Le fusioni hanno
+   gli elementi dei due warren da cui nascono, e sono le versioni stabili
+   delle reazioni: non si ritorcono contro di te.
+   Reazioni (valgono anche per i nemici, e possono ferirti, sempre con un
+   segnale prima):
+   - Incendio: il fuoco prende erba alta e alberi e si allarga. Gli alberi
+     bruciati aprono passaggi; resta cenere, e dopo un giorno l'erba ricresce.
+   - Gas di palude: il fuoco nella palude fa esplodere il gas.
+   - Fulmine bagnato: con la pioggia o vicino all'acqua salta più lontano,
+     stordisce, e a volte cerca te.
+   - Ombra notturna: di notte l'ombra fa più male e costa meno, Thyr meno.
+   - Lampo: la luce che attraversa una pozza d'ombra la cancella e acceca
+     tutti quelli vicini, anche te.
+   - Lava: la pietra su chi brucia lascia lava.
+   - Campo di battaglia: Hood è più forte dove ci sono morti.
+   - Vita e caos: Denul lanciato con il caos alto fa mutare i nemici vicini.
+   Pioggia: alcuni giorni sono piovosi, e piove a rovesci. Spegne gli incendi.
+   Stato: incendi e cenere in Z (non si salvano: ricaricando la mappa torna
+   intera), meteo in G.meteo, reazioni viste in G.rz e per sempre in META.rz.
+   ===================================================================== */
+const RZ_EL={telas:'fuoco',serc:'fulmine',meanas:'ombra',rashan:'ombra',driss:'pietra',thyr:'luce',denul:'vita',hood:'morte',
+ burn:'fuoco',lava:'fuoco',incendio:'fuoco',gas:'fuoco',tuono:'fulmine',ciclo:'vita',magma:'fuoco'};
+const RZ_N={incendio:['Incendio','Il fuoco prende l’erba alta e gli alberi e si allarga, anche verso di te. Resta cenere; l’erba ricresce in un giorno.'],
+ gas:['Gas di palude','Il fuoco nella palude fa esplodere il gas, anche vicino a te.'],
+ catena:['Fulmine bagnato','Sotto la pioggia o vicino all’acqua il fulmine salta più lontano e stordisce. Se sei bagnato, a volte cerca te.'],
+ notte:['Ombra notturna','Di notte le magie d’ombra fanno il 25% in più e costano meno. Thyr fa il 15% in meno.'],
+ lampo:['Lampo','La luce che attraversa una pozza d’ombra la cancella: il lampo acceca chi è vicino, anche te.'],
+ lava:['Lava','La pietra su chi brucia lascia una pozza di lava.'],
+ cadaveri:['Campo di battaglia','Hood fa più male dove sono appena morti in tanti.'],
+ mutazione:['Vita e caos','Denul lanciato con il caos sopra 50 fa mutare i nemici vicini, nel bene e nel male.']};
+const RZ_INFIAMMABILE={7:1,8:1};                 // erba alta e alberi
+const RZ_BRUCIA={7:4,8:8};                      // secondi di fiamma
+const RZ_SPANDE={7:.22,8:.16};                  // probabilità di passare a un vicino a ogni passo
+const RZ_MAXFUOCHI=350,RZ_RICRESCE=240;         // al massimo 350 caselle in fiamme; l'erba ricresce dopo un giorno
+const RZ_FUOCHI=['#ff7a2f','#ff6a20','#ffb040','#ff9030','#ff5a10','#ff8a30'];
+
+const RZ_SPENTE={};   // per prove e simulazione: RZ_SPENTE.incendio=1 spegne una reazione
+function RZ(){if(!G)return null;if(!G.rz)G.rz={viste:{}};return G.rz}
+function rzSim(){return!!(window.SIM&&SIM.attivo)}
+function elDi(src){if(typeof FUS!=='undefined'&&FUS[src])return FUS[src].req.map(w=>RZ_EL[w]);const e=RZ_EL[src];return e?[e]:[]}
+function haEl(src,el){return elDi(src).includes(el)}
+function rzVista(k){const Z0=RZ();if(!Z0||rzSim()||Z0.viste[k])return;Z0.viste[k]=1;if(!META)return;META.rz=META.rz||{};const nuova=!META.rz[k];META.rz[k]=1;saveMeta();
+ banner((nuova?'Reazione scoperta: ':'Reazione: ')+RZ_N[k][0],RZ_N[k][1]);if(nuova)logR('Reazione scoperta: '+RZ_N[k][0]+'. '+RZ_N[k][1],'#ffb060')}
+
+/* ---------- meteo: giorni di pioggia, a rovesci ---------- */
+function MT(){if(!G)return null;if(!G.meteo)G.meteo={oggi:R()<.3,piove:false,t:rnd(20,60)};return G.meteo}
+function meteoOggi(){const m=MT();return!!(m&&m.oggi)}
+function piove(){const m=G&&G.meteo;return!!(m&&m.piove&&!G.dg)}
+function meteoTick(dt){const m=MT();if(!m)return;m.t-=dt;if(m.t>0)return;
+ if(m.piove){m.piove=false;m.t=m.oggi?rnd(30,80):999;if(!G.dg&&!rzSim())banner('Smette di piovere','')}
+ else if(m.oggi){m.piove=true;m.t=rnd(40,100);if(!G.dg&&!rzSim()){banner('Comincia a piovere','Il fuoco fatica, il fulmine no');for(const f of rzFuochi())f.t=Math.min(f.t,1.2)}}
+ else m.t=999}
+function bagnato(o){if(!o||!M)return false;if(piove())return true;const tx=Math.floor(o.x/T),ty=Math.floor(o.y/T);if(getT(tx,ty)===16)return true;
+ for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]])if(getT(tx+dx,ty+dy)===2)return true;return false}
+
+/* ---------- incendi e cenere ---------- */
+function rzFuochi(){if(!Z.rf)Z.rf=new Map();const out=[];for(const f of Z.rf.values())if(f.M===M)out.push(f);return out}
+function accendi(x,y,r){if(!M||RZ_SPENTE.incendio)return 0;if(!Z.rf)Z.rf=new Map();if(Z.rf.size>=RZ_MAXFUOCHI)return 0;const t0=Math.floor((x-r)/T),t1=Math.floor((x+r)/T),u0=Math.floor((y-r)/T),u1=Math.floor((y+r)/T);let n=0;
+ for(let ty=u0;ty<=u1;ty++)for(let tx=t0;tx<=t1;tx++){if(tx<1||ty<1||tx>=M.w-1||ty>=M.h-1)continue;const i=ty*M.w+tx,t=M.t[i];if(!RZ_INFIAMMABILE[t]||Z.rf.has(i))continue;
+  if(Math.hypot(tc(tx)-x,tc(ty)-y)>r+8)continue;Z.rf.set(i,{i,tx,ty,tt:t,t:RZ_BRUCIA[t]*(piove()?.4:1),M});n++}
+ if(n)rzVista('incendio');return n}
+function rzSpegni(f){Z.rf.delete(f.i)}
+function rzBrucia(f){Z.rf.delete(f.i);if(f.M!==M)return;const ora=M.t[f.i];
+ // un albero spuntato da Lance che germogliano è temporaneo: quando ricresce torna quello che c'era prima, non un albero vero.
+ // E si guarda la casella com'è adesso: se nel frattempo è cambiata (l'albero temporaneo è seccato), non si inventa niente.
+ const ga=(Z.alberi||[]).find(a=>a.i===f.i&&a.M===f.M);let orig=ora;if(ga){orig=ga.tt;Z.alberi=Z.alberi.filter(a=>a!==ga)}
+ if(!ga&&!RZ_INFIAMMABILE[ora])return;M.t[f.i]=0;
+ Z.cen=Z.cen||[];if(orig!==0)Z.cen.push({i:f.i,tx:f.tx,ty:f.ty,orig,ora:rzOra()+RZ_RICRESCE,M});patchTiles([[f.tx,f.ty]])}
+function rzOra(){return(G.day||1)*240+(G.tday||0)}
+function rzFuocoTick(){if(!Z.rf||!Z.rf.size||!M)return;const pr=piove();const nuovi=[];
+ for(const f of Array.from(Z.rf.values())){if(f.M!==M)continue;f.t-=.25*(pr?3:1);
+  if(!pr&&Z.rf.size+nuovi.length<RZ_MAXFUOCHI)for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const tx=f.tx+dx,ty=f.ty+dy,i=ty*M.w+tx,t=M.t[i];if(RZ_INFIAMMABILE[t]&&!Z.rf.has(i)&&R()<RZ_SPANDE[t])nuovi.push({i,tx,ty,tt:t,t:RZ_BRUCIA[t],M})}
+  if(f.t<=0)rzBrucia(f)}
+ for(const f of nuovi)if(!Z.rf.has(f.i))Z.rf.set(f.i,f)}
+function rzFuocoDanni(){if(!Z.rf||!Z.rf.size||!M)return;
+ for(const e of ents){if(e.dead||e.team==='n'||e.decoy)continue;const i=Math.floor(e.y/T)*M.w+Math.floor(e.x/T),f=Z.rf.get(i);if(!f||f.M!==M)continue;
+  if(e.team==='e'){dmg(e,10,'incendio');if(!e.dead&&typeof burnOn==='function')burnOn(e)}else if(!e.merc){e.hp-=5;if(e.hp<=0)e.dead=1}}
+ const i=Math.floor(P.y/T)*M.w+Math.floor(P.x/T),f=Z.rf.get(i);if(f&&f.M===M){hurtPlayer(5,'l’incendio');Z.infiamme=time+.6}}
+function rzCenereTick(){if(!Z.cen||!Z.cen.length)return;const ora=rzOra(),resto=[],fatti=[];for(const c of Z.cen){if(c.M===M&&ora>=c.ora){if(M.t[c.i]===0){M.t[c.i]=c.orig;fatti.push([c.tx,c.ty])}}else resto.push(c)}Z.cen=resto;if(fatti.length)patchTiles(fatti)}
+function reazPulisci(){if(Z.rf)Z.rf.clear();if(Z.cen&&M){const f=[];for(const c of Z.cen)if(c.M===M&&M.t[c.i]===0){M.t[c.i]=c.orig;f.push([c.tx,c.ty])}if(f.length)patchTiles(f)}Z.cen=[];Z.morti=[];Z.gasT=0;if(G&&G.meteo){G.meteo.piove=false;G.meteo.t=999}}
+
+/* ---------- gas di palude ---------- */
+function rzPalude(o){if(!M)return false;const tx=Math.floor(o.x/T),ty=Math.floor(o.y/T);return getT(tx,ty)===16||(!G.dg&&biomeAt(o.x,o.y)===7)}
+function rzGas(x,y){if(RZ_SPENTE.gas||time<(Z.gasT||0))return;Z.gasT=time+1.2;rzVista('gas');
+ warn(x,y,46,.6,()=>{fx.push({k:'ring',x,y,r:48,col:'#c8e060',life:.5});for(let i=0;i<20;i++)part(x,y,i%2?'#c8e060':'#ff9030',90);sfx('boom');shake=Math.max(shake,5);
+  for(const e of ents)if(e.team==='e'&&!e.dead&&Math.hypot(e.x-x,e.y-y)<50+e.r)dmg(e,30*pw(),'gas');
+  if(Math.hypot(P.x-x,P.y-y)<50)hurtPlayer(12,'il gas della palude');accendi(x,y,30)},'#c8e060')}
+
+/* ---------- danni: elementi, ambiente, notte, cadaveri, lava ---------- */
+const _dmgR=dmg;
+dmg=function(e,a,src){if(!G||!e||e.dead||!(a>0))return _dmgR(e,a,src);const els=elDi(src);if(!els.length)return _dmgR(e,a,src);
+ if(els.includes('fuoco')){if(piove())a*=.85;if(R()<.35)accendi(e.x,e.y,10);if(src!=='gas'&&rzPalude(e)&&R()<.3)rzGas(e.x,e.y)}
+ if(els.includes('fulmine')&&!RZ_SPENTE.catena&&bagnato(e)){a*=1.3;e.st.stun=Math.max(e.st.stun||0,.4);if(piove()||!rzSim())rzVista('catena')}
+ if(isNight()&&!RZ_SPENTE.notte){if(els.includes('ombra')){a*=1.25;rzVista('notte')}if(els.includes('luce'))a*=.85}
+ if(els.includes('morte')&&!RZ_SPENTE.cadaveri){const n=(Z.morti||[]).filter(m=>time-m.t<45&&Math.hypot(m.x-e.x,m.y-e.y)<130).length;if(n){a*=1+Math.min(.5,.06*n);if(n>=3)rzVista('cadaveri')}}
+ if(els.includes('pietra')&&!RZ_SPENTE.lava&&e.st.burn>0&&!(e.lavaT>time)){e.lavaT=time+2;areas.push({x:e.x,y:e.y,r:20,life:4,kind:'lava'});ftext(e.x,e.y-16,'Lava','#ff7a2f',9);rzVista('lava')}
+ return _dmgR(e,a,src)};
+const _killR=kill;
+kill=function(e,src){const vivo=e&&!e.dead&&e.team==='e';_killR(e,src);if(vivo){Z.morti=(Z.morti||[]).filter(m=>time-m.t<45);Z.morti.push({x:e.x,y:e.y,t:time});if(Z.morti.length>40)Z.morti.shift()}};
+const _eboomR=eboom;
+eboom=function(x,y,r,d,col,who){const out=_eboomR(x,y,r,d,col,who);if(G&&M){accendi(x,y,Math.max(10,r*.6));if(rzPalude({x,y})&&R()<.5)rzGas(x,y)}return out};
+const _boomR=boom;
+boom=function(x,y,r,d,col,src){const out=_boomR(x,y,r,d,col,src);if(G&&M&&RZ_FUOCHI.includes(col))accendi(x,y,r*.6);return out};
+
+/* ---------- lancio: notte, catena bagnata, lampo, vita e caos ---------- */
+const _castR=cast;
+cast=function(slot){const w=G&&G.eq[slot];if(!w||state!=='play')return _castR(slot);const Wd=W[w];if(!Wd)return _castR(slot);
+ const els=elDi(w),c0=Wd.cost,pr=lastCast[w],caos=P.chaos,vita0=new Map();if(els.includes('fulmine'))for(const e of ents)if(e.team==='e'&&!e.dead)vita0.set(e,e.hp);
+ if(isNight()&&!RZ_SPENTE.notte&&els.includes('ombra'))Wd.cost=Math.round(c0*.8);
+ try{_castR(slot)}finally{Wd.cost=c0}
+ if(lastCast[w]===pr)return;
+ if(els.includes('fulmine')&&!RZ_SPENTE.catena&&(piove()||bagnato(P))){const vic=ents.filter(e=>e.team==='e'&&!e.dead&&dist(e,P)<170&&visibleE(e)).sort((a,b)=>((vita0.get(b)===b.hp?2:0)+(bagnato(b)?1:0))-((vita0.get(a)===a.hp?2:0)+(bagnato(a)?1:0))).slice(0,2);  // prima chi la catena non ha preso
+  for(const e of vic){fx.push({k:'bolt',x1:P.x,y1:P.y,x2:e.x,y2:e.y,life:.16});dmg(e,10*pw(),w)}
+  if(bagnato(P)&&!(typeof FUS!=='undefined'&&FUS[w])&&R()<.2){fx.push({k:'bolt',x1:P.x,y1:P.y-110,x2:P.x,y2:P.y,life:.2});hurtPlayer(6,'il tuo stesso fulmine');ftext(P.x,P.y-22,'Sei bagnato','#80c0ff',9);rzVista('catena')}}
+ if(els.includes('luce')&&!RZ_SPENTE.lampo){const a=aim(),an=Math.atan2(a.y,a.x),ux=Math.cos(an),uy=Math.sin(an);
+  for(const ar of areas){if(ar.kind!=='dark'||ar.life<=0)continue;const dx=ar.x-P.x,dy=ar.y-P.y,t=dx*ux+dy*uy;if(t<0||t>190||Math.abs(dx*uy-dy*ux)>ar.r)continue;
+   ar.life=0;fx.push({k:'ring',x:ar.x,y:ar.y,r:ar.r+30,col:'#ffffff',life:.5});for(let i=0;i<24;i++)part(ar.x,ar.y,'#fff2a8',110);
+   for(const e of ents)if(e.team==='e'&&!e.dead&&Math.hypot(e.x-ar.x,e.y-ar.y)<ar.r+40)e.st.stun=Math.max(e.st.stun||0,1.5);
+   if(Math.hypot(P.x-ar.x,P.y-ar.y)<ar.r+60){flash={a:.85,col:'#ffffff'};Z.ciecoT=time+1.2}else flash={a:.35,col:'#ffffff'};ftext(ar.x,ar.y-20,'Lampo','#ffffff',11);rzVista('lampo')}}
+ if(els.includes('vita')&&!RZ_SPENTE.mutazione&&caos>=50){let n=0;for(const e of ents){if(e.team!=='e'||e.dead||e.isBoss||dist(e,P)>110||R()>=.35)continue;rzMuta(e);n++}if(n)rzVista('mutazione')}};
+function rzMuta(e){const k=pick(['piccolo','gigante','sonno','fiore']);puff(e.x,e.y,'#7ee0a0',12);
+ if(k==='piccolo'){e.hp*=.5;e.mhp*=.5;e.dmg*=.7;e.scale=(e.scale||1)*.7;ftext(e.x,e.y-16,'Rimpicciolisce','#7ee0a0',9)}
+ if(k==='gigante'){e.hp*=1.4;e.mhp*=1.4;e.dmg*=1.25;e.xp=(e.xp||0)*2;e.scale=(e.scale||1)*1.35;ftext(e.x,e.y-16,'Diventa enorme','#e0407a',9)}
+ if(k==='sonno'){e.st.stun=Math.max(e.st.stun||0,4);ftext(e.x,e.y-16,'Si addormenta','#7ee0a0',9)}
+ if(k==='fiore'){const x=e.x,y=e.y;ftext(x,y-16,'Fiorisce','#7ee0a0',9);kill(e,'ciclo');for(let i=0;i<16;i++)part(x,y,'#7ee0a0',60);
+  if(Math.hypot(P.x-x,P.y-y)<70)healP(15);for(const o of ents)if(o.team==='e'&&!o.dead&&Math.hypot(o.x-x,o.y-y)<70)o.hp=Math.min(o.mhp,o.hp+o.mhp*.2)}}
+// il lampo acceca anche te: per un attimo la mira non vede nessuno
+const _aimR=aim;
+aim=function(){if(G&&time<(Z.ciecoT||0)){const l=Math.hypot(P.ax||1,P.ay||0)||1;return{x:(P.ax||1)/l,y:(P.ay||0)/l,t:null}}return _aimR()};
+
+/* ---------- tick e alba ---------- */
+const _mgmtTickR=mgmtTick;
+mgmtTick=function(dt){_mgmtTickR(dt);if(!G||!M||state==='title')return;
+ if(!rzSim())meteoTick(dt);
+ Z.rfT=(Z.rfT||0)-dt;if(Z.rfT<=0){Z.rfT=.25;rzFuocoTick();Z.rfD=(Z.rfD||0)+1;if(Z.rfD%2===0)rzFuocoDanni();if(Z.rfD%8===0)rzCenereTick()}
+ Z.lvT=(Z.lvT||0)-dt;if(Z.lvT<=0){Z.lvT=1;for(const a of areas)if(a.kind==='lava'&&a.life>0)accendi(a.x,a.y,a.r*.7)}};
+const _dailyTickR=dailyTick;
+dailyTick=function(){const m=MT();if(m&&!rzSim()){m.oggi=R()<.3;if(!m.oggi&&m.piove){m.piove=false;banner('Smette di piovere','')}m.t=m.oggi?rnd(10,60):999}return _dailyTickR()};
+
+/* ---------- disegno: pioggia, fiamme, cenere, ossa ---------- */
+const _drawR=draw;
+draw=function(){_drawR();if(state==='title'||!G||!P||!M)return;const x0=cam.x-20,y0=cam.y-20,x1=cam.x+VW+20,y1=cam.y+VH+20;
+ if(Z.cen)for(const c of Z.cen){if(c.M!==M)continue;const X=c.tx*T,Y=c.ty*T;if(X<x0||Y<y0||X>x1||Y>y1)continue;const sx=Math.round(X-cam.x),sy=Math.round(Y-cam.y);
+  cx.globalAlpha=.5;px(cx,sx,sy,'#16120e',T,T);cx.globalAlpha=1;px(cx,sx+3,sy+5,'#4a4440',2,1);px(cx,sx+10,sy+11,'#4a4440',2,1);if(c.orig===8){px(cx,sx+6,sy+8,'#0e0a08',4,6);px(cx,sx+5,sy+12,'#0e0a08',6,2)}}
+ if(Z.morti)for(const m of Z.morti){if(time-m.t>45)continue;const X=Math.round(m.x-cam.x),Y=Math.round(m.y-cam.y);if(X<-10||Y<-10||X>VW+10||Y>VH+10)continue;cx.globalAlpha=Math.max(0,.5-(time-m.t)/90);px(cx,X-3,Y+3,'#d8d0b8',6,1);px(cx,X-1,Y+1,'#d8d0b8',2,2);cx.globalAlpha=1}
+ if(Z.rf&&Z.rf.size)for(const f of Z.rf.values()){if(f.M!==M)continue;const X=f.tx*T,Y=f.ty*T;if(X<x0||Y<y0||X>x1||Y>y1)continue;const sx=Math.round(X-cam.x),sy=Math.round(Y-cam.y),k=Math.sin(time*12+f.i);
+  px(cx,sx+3,sy+6+Math.round(k),'#ff5a10',10,8);px(cx,sx+5,sy+3+Math.round(-k),'#ffb040',6,7);px(cx,sx+7,sy+1+Math.round(k*1.5),'#fff0a0',2,4);glow(X+8,Y+8,22,'rgba(255,120,40,1)',.35);if(R()<.15)part(X+8+rnd(-5,5),Y+4,R()<.5?'#ff9a40':'#6a6a6a',30)}
+ if(piove()){cx.globalAlpha=.08;cx.fillStyle='#203040';cx.fillRect(0,0,VW,VH);cx.globalAlpha=1;cx.fillStyle='rgba(160,190,230,.5)';for(let i=0;i<70;i++){const x=(i*97+time*70)%VW,y=(i*53+time*300)%VH;cx.fillRect(Math.round(x),Math.round(y),1,5)}}};
+const _hudR=hud;
+hud=function(){_hudR();if(!G||!P)return;let el=document.getElementById('chips2');if(!el){const c=document.getElementById('chips');if(!c)return;el=document.createElement('div');el.id='chips2';el.className=c.className;c.after(el)}
+ const ch=[];if(time<(Z.infiamme||0))ch.push(['In fiamme','#ff8040']);if(bagnato(P))ch.push(['Bagnato','#80c0ff']);if(time<(Z.ciecoT||0))ch.push(['Accecato','#ffffff']);
+ const h=ch.map(c=>'<span style="--c:'+c[1]+'">'+c[0]+'</span>').join('');if(el.innerHTML!==h)el.innerHTML=h};
+
+/* ---------- Grimorio: le reazioni scoperte ---------- */
+const _renderMenuR=renderMenu;
+renderMenu=function(){_renderMenuR();if(mTab!=='g'||!G)return;const b=document.getElementById('mbody');if(!b)return;const viste=(META&&META.rz)||{};
+ let h='<h3>Reazioni</h3><p class="hint">Gli elementi: Telas fuoco, Serc fulmine, Meanas e Rashan ombra, D’riss pietra, Thyr luce, Denul vita, Hood morte. Le fusioni sono reazioni stabili: non si ritorcono contro di te.</p>';
+ h+=Object.keys(RZ_N).map(k=>viste[k]?'<div class="cb"><b>'+RZ_N[k][0]+'</b>'+RZ_N[k][1]+'</div>':'<div class="cb"><b style="color:#777">???</b>Una reazione che non hai ancora visto.</div>').join('');
+ b.insertAdjacentHTML('beforeend',h)};
+
+if(window.__dbg)Object.assign(window.__dbg,{RZ_SPENTE,RZ,MT,piove,meteoOggi,bagnato,accendi,rzFuochi,reazPulisci,rzGas,rzMuta,elDi,haEl,RZ_N,dmg,kill,cast,eboom,boom,aim,dailyTick});
+
+</script>
+<script>if(typeof viaHTML!=='function'||typeof AR!=='function'||typeof IM!=='function'||typeof SZ!=='function'||typeof AS!=='function'||typeof yRaggio!=='function'||typeof DM!=='function'||typeof accendi!=='function'||typeof FUS==='undefined'||typeof __dbg==='undefined')window.__showErr('Caricamento incompleto: '+[typeof __dbg,typeof FUS,typeof viaHTML].join(','));</script>
 <script>/* se il telefono passa in verticale durante il gioco, si apre il menu: il gioco va in pausa */
 (function(){const mq=matchMedia('(orientation:portrait) and (max-width:600px)');const f=()=>{if(mq.matches&&typeof state!=='undefined'&&state==='play')try{openMenu()}catch(e){}};if(mq.addEventListener)mq.addEventListener('change',f);else if(mq.addListener)mq.addListener(f);setTimeout(f,0)})();</script>
 <script>/* schermo intero: automatico quando inizi o continui un viaggio da un telefono, e a mano dalle Opzioni.
