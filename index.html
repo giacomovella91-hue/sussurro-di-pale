@@ -3362,6 +3362,23 @@ if(window.__dbg)Object.assign(window.__dbg,{DM,DOM_T,DOM_MIN,ADT,domTalk,domAcqu
 <script>if(typeof viaHTML!=='function'||typeof AR!=='function'||typeof IM!=='function'||typeof SZ!=='function'||typeof AS!=='function'||typeof yRaggio!=='function'||typeof DM!=='function'||typeof FUS==='undefined'||typeof __dbg==='undefined')window.__showErr('Caricamento incompleto: '+[typeof __dbg,typeof FUS,typeof viaHTML].join(','));</script>
 <script>/* se il telefono passa in verticale durante il gioco, si apre il menu: il gioco va in pausa */
 (function(){const mq=matchMedia('(orientation:portrait) and (max-width:600px)');const f=()=>{if(mq.matches&&typeof state!=='undefined'&&state==='play')try{openMenu()}catch(e){}};if(mq.addEventListener)mq.addEventListener('change',f);else if(mq.addListener)mq.addListener(f);setTimeout(f,0)})();</script>
+<script>/* schermo intero: automatico quando inizi o continui un viaggio da un telefono, e a mano dalle Opzioni.
+   Non serve nell'app installata (è già a schermo intero) e non compare dove il browser non lo permette
+   (per esempio dentro l'artefatto di Claude). Sui telefoni prova anche a bloccare l'orizzontale. */
+(function(){const el=document.documentElement,req=el.requestFullscreen||el.webkitRequestFullscreen;
+ const fsOn=()=>!!(document.fullscreenElement||document.webkitFullscreenElement);
+ const app=()=>matchMedia('(display-mode: standalone)').matches||(matchMedia('(display-mode: fullscreen)').matches&&!fsOn());  // a schermo intero col pulsante il browser dice "fullscreen" anche lui
+ const puo=()=>!!req&&!!(document.fullscreenEnabled||document.webkitFullscreenEnabled)&&!app();
+ const telefono=()=>matchMedia('(pointer: coarse)').matches&&Math.min(screen.width,screen.height)<600;
+ const blocca=()=>{try{const o=screen.orientation;if(o&&o.lock)o.lock('landscape').catch(()=>{})}catch(e){}};
+ function entra(){if(!puo()||fsOn())return;try{const r=req.call(el,{navigationUI:'hide'});if(r&&r.then)r.then(blocca).catch(()=>{});else blocca()}catch(e){}}
+ function esci(){try{(document.exitFullscreen||document.webkitExitFullscreen).call(document)}catch(e){}}
+ window.schermoIntero={entra,esci,fsOn,puo,telefono};
+ for(const id of['bNew','bCont']){const b=document.getElementById(id);if(b)b.addEventListener('click',()=>{if(telefono())entra()},true)}
+ const _rm=renderMenu;renderMenu=function(){_rm();if(mTab!=='o'||!puo())return;const q=document.querySelector('#mbody [data-o="quit"]');if(!q)return;
+  const b=document.createElement('button');b.className='btn';b.dataset.fs='1';b.textContent=fsOn()?'Esci dallo schermo intero':'Schermo intero';q.after(document.createTextNode(' '),b)};
+ document.getElementById('mbody').addEventListener('click',ev=>{const t=ev.target.closest('[data-fs]');if(!t)return;if(fsOn())esci();else entra()});
+ const agg=()=>{if(typeof state!=='undefined'&&state==='menu'&&mTab==='o')renderMenu()};document.addEventListener('fullscreenchange',agg);document.addEventListener('webkitfullscreenchange',agg)})();</script>
 
 <script>
 /* app installabile: il service worker tiene il gioco in memoria per giocare senza rete,
