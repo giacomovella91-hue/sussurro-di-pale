@@ -3692,10 +3692,139 @@ mgmtTick=function(dt){_mgmtTickC(dt);const A=G&&G.asc;if(!A||A.r>=2||(window.SIM
  const nx=A.r+1,q=ascReq(nx),f=q.filter(x=>x[1]).length;A.rq=A.rq||{};const nuovo=!A.rq['i'+nx];
  q.forEach((x,i)=>{const k=nx+':'+i;if(x[1]&&!A.rq[k]){A.rq[k]=1;if(!nuovo){banner('Obiettivo raggiunto',x[0]+'. Verso '+ASC_NOMI[nx]+': '+f+'/'+q.length);logR('Obiettivo raggiunto verso '+ASC_NOMI[nx]+': '+x[0]+' ('+f+'/'+q.length+').','#f0d890')}}});A.rq['i'+nx]=1};
 
+/* ---------- Opzioni: cancellare tutti i progressi (con conferma) ---------- */
+const _renderMenuR2=renderMenu;
+renderMenu=function(){_renderMenuR2();if(mTab!=='o')return;const b=$('mbody');if(!b)return;
+ b.insertAdjacentHTML('beforeend','<h3>Ricominciare da zero</h3><p class="hint">Cancella il viaggio in corso e tutto quello che resta tra un viaggio e l’altro: covo, ricerche, eredità, imprese, reazioni scoperte, proprietà ereditate. Solo su questo dispositivo.</p>'+
+  (Z.resetOk?'<p style="color:#ff8080">Sei sicuro? Non si può tornare indietro.</p><button class="btn" data-reset="2" style="border-color:#e04040;color:#ff8080">Sì, cancella tutto</button> <button class="btn" data-reset="0">No</button>':'<button class="btn" data-reset="1">Cancella tutti i progressi</button>'))};
+$('mbody').addEventListener('click',ev=>{const t=ev.target.closest('[data-reset]');if(!t)return;ev.stopPropagation();const v=t.dataset.reset;
+ if(v==='1'){Z.resetOk=1;renderMenu();return}if(v==='0'){Z.resetOk=0;renderMenu();return}
+ try{for(const k of Object.keys(localStorage))if(k.startsWith('sussurro'))localStorage.removeItem(k)}catch(e){}G=null;location.reload()},true);
 if(window.__dbg)Object.assign(window.__dbg,{MP,mpNome,mpStato,mpInfo,pnHTML,pnDaFare,obTesto,openMenu,drawMap});
 
 </script>
-<script>if(typeof viaHTML!=='function'||typeof AR!=='function'||typeof IM!=='function'||typeof SZ!=='function'||typeof AS!=='function'||typeof yRaggio!=='function'||typeof DM!=='function'||typeof accendi!=='function'||typeof pnHTML!=='function'||typeof FUS==='undefined'||typeof __dbg==='undefined')window.__showErr('Caricamento incompleto: '+[typeof __dbg,typeof FUS,typeof viaHTML].join(','));</script>
+<script>
+/* =====================================================================
+   AVVERSARI: nemici che pretendono risposte diverse (file avversari.js)
+   - Difese elementali: alcuni nemici hanno un elemento (si vede dall'alone
+     e lo dice il nome). Prendono un quarto dei danni da quell'elemento e il
+     doppio dal suo debole. Più frequenti dove il pericolo è alto; un boss su
+     tre ne ha una.
+   - Nemici che imparano: se in una terra usi tanto lo stesso elemento, per
+     tre giorni i nemici di quella terra nascono protetti proprio da quello.
+   - Formazioni: scudieri davanti che coprono chi sta dietro da dardi,
+     fulmini e raggi (non da ciò che viene da terra: pietra, ombra, incendi,
+     Hood), un capo che rinforza il gruppo e se muore lo sbanda, sacerdoti e
+     arcieri dietro.
+   Stato: difese sui nemici (e.dif), apprendimento in G.app, difese viste
+   per sempre in META.av (nel Diario).
+   ===================================================================== */
+const AV_DIF={ // id: [nome, elemento a cui resiste, elemento a cui è debole, colore]
+ brace:['di brace','fuoco','pietra','#ff7a2f'],
+ tempesta:['carico di tempesta','fulmine','pietra','#bfe8ff'],
+ pietra:['di pietra','pietra','fulmine','#c29a62'],
+ ombra:['d’ombra','ombra','luce','#9a70f0'],
+ luce:['raggiante','luce','ombra','#fff2a8'],
+ tomba:['della tomba','morte','vita','#9fb3a8'],
+ rigoglio:['rigoglioso','vita','morte','#7ee0a0']};
+const AV_IL={fuoco:'il fuoco',fulmine:'il fulmine',pietra:'la pietra',ombra:'l’ombra',luce:'la luce',morte:'la morte',vita:'la vita'};
+const AV_AL={fuoco:'al fuoco',fulmine:'al fulmine',pietra:'alla pietra',ombra:'all’ombra',luce:'alla luce',morte:'alla morte',vita:'alla vita'};
+const AV_DAL={fuoco:'dal fuoco',fulmine:'dal fulmine',pietra:'dalla pietra',ombra:'dall’ombra',luce:'dalla luce',morte:'dalla morte',vita:'dalla vita'};
+const AV_PER_EL={};for(const k in AV_DIF)AV_PER_EL[AV_DIF[k][1]]=k;
+const AV_RESISTE=.25,AV_DEBOLE=2;
+const AV_BIOMA={0:{tomba:2,ombra:1},1:{tempesta:2,brace:1},2:{pietra:2,tempesta:1},3:{luce:1,ombra:2},4:{brace:1,rigoglio:1},5:{ombra:2,rigoglio:1},6:{tempesta:2},7:{rigoglio:2,tomba:1},8:{pietra:2,tempesta:1},9:{tomba:1,ombra:1,pietra:1}};
+const AV_SOGLIA=40;       // lanci dello stesso elemento in una terra prima che i nemici imparino
+const AV_GIORNI=3;        // quanto dura lo scudo imparato
+const AV_SCUDO=.3;        // chi è coperto da uno scudiero prende il 30% da dardi, fulmini e raggi
+const AV_DATERRA=['pietra','ombra','morte','vita'];   // elementi che passano sotto gli scudi
+const AV_SENZASCUDO=['incendio','lava','burn','dark','gas','boom','muni','thrall','tentacolo','mina'];
+function APP(){if(!G)return null;if(!G.app)G.app={uso:{},scudo:{}};return G.app}
+function avSim(){return!!(window.SIM&&SIM.attivo)}
+
+/* ---------- nuovi nemici delle formazioni ---------- */
+Object.assign(ED,{
+ scudiero:{n:'Scudiero',spr:'sold',pal:P_SOLD('#4a4e5a','#a8b0bc'),hp:90,spd:36,ai:'melee',dmg:11,xp:22,r:6,scale:1.15},
+ capoforma:{n:'Capo di squadra',spr:'sold',pal:P_SOLD('#6a2a2a','#e0c060'),hp:110,spd:42,ai:'melee',dmg:14,xp:34,r:6,scale:1.2}});
+
+/* ---------- difese: dove e quanto spesso ---------- */
+function avDaiDifesa(e,id){const D=AV_DIF[id];if(!D||e.dif)return;e.dif={id,res:D[1],deb:D[2],col:D[3]};if(id==='rigoglio')e.rigen=1}
+function avScegli(e){const bi=G.dg?9:biomeAt(e.x,e.y),A=APP(),sc=A&&A.scudo[bi];
+ if(sc&&sc.fino>=G.day&&R()<.6)return AV_PER_EL[sc.el];
+ const dg=e.dg||1,p=e.isBoss?.33:Math.min(.3,.04+.03*Math.max(0,dg-1));if(R()>=p)return null;return wpick(AV_BIOMA[bi]||AV_BIOMA[0])}
+const _spawnEV=spawnE;
+spawnE=function(type,x,y,o){const e=_spawnEV(type,x,y,o);if(e&&e.team==='e'&&!e.decoy&&!e.pillar&&!(o&&(o.noDif||o.isBoss))){   // i boss li decide makeBoss, una volta sola
+ const id=avScegli(e);if(id)avDaiDifesa(e,id)}return e};
+const _makeBossV=makeBoss;
+makeBoss=function(kind,x,y,o){const e=_makeBossV(kind,x,y,o);if(e&&!e.dif){if(R()<.33)avDaiDifesa(e,wpick(AV_BIOMA[G.dg?9:biomeAt(e.x,e.y)]||AV_BIOMA[0]))}return e};
+const _eNameV=eName;
+eName=function(e){const n=_eNameV(e);return e&&e.dif?n+' '+AV_DIF[e.dif.id][0]:n};
+
+/* ---------- danni: resistenze, debolezze, scudi ---------- */
+function avCoperto(e){if(!P)return null;for(const s of ents){if(s===e||s.dead||s.type!=='scudiero'||s.team!=='e')continue;if(dist(s,e)>48)continue;
+  const ex=P.x-e.x,ey=P.y-e.y,L=Math.hypot(ex,ey)||1,sx=s.x-e.x,sy=s.y-e.y,t=(sx*ex+sy*ey)/L;if(t<4||t>L)continue;if(Math.abs(sx*ey-sy*ex)/L<20)return s}return null}
+const _dmgV=dmg;
+dmg=function(e,a,src){if(!G||!e||e.dead||!(a>0)||e.team!=='e')return _dmgV(e,a,src);const els=typeof elDi==='function'?elDi(src):[];
+ if(e.dif&&els.length){if(els.includes(e.dif.res)){a*=AV_RESISTE;avSegno(e,'Resiste','#a0a0a0');avVista(e.dif.id)}if(els.includes(e.dif.deb)){a*=AV_DEBOLE;avSegno(e,'Debole!','#ffe27a');avVista(e.dif.id)}}
+ if(!AV_SENZASCUDO.includes(src)&&W[src]&&!els.some(x=>AV_DATERRA.includes(x))){
+  if(e.type==='scudiero'){a*=.5;avSegno(e,'Parato','#c0c8d0')}else{const s=avCoperto(e);if(s){a*=AV_SCUDO;avSegno(e,'Coperto','#c0c8d0');avVista('scudo')}}}
+ if(e.capo&&!e.capo.dead)a*=.85;
+ return _dmgV(e,a,src)};
+function avSegno(e,t,c){if(avSim()||(e.avT||0)>time)return;e.avT=time+1.2;ftext(e.x,e.y-20,t,c,9)}
+const AV_SPIEGA={scudo:['Scudieri','Uno scudiero copre chi gli sta dietro da dardi, fulmini e raggi. Non da ciò che viene da terra: pietra, pozze d’ombra, incendi e Hood passano sotto. Oppure giragli intorno.'],
+ capo:['Capo di squadra','Rinforza il suo gruppo. Se muore, gli altri si sbandano per qualche secondo.'],
+ imparano:['Nemici che imparano','Se in una terra usi tanto lo stesso elemento, per tre giorni i nemici di quella terra nascono protetti proprio da quello.']};
+function avVista(id){if(avSim()||!META)return;META.av=META.av||{};const nuova=!META.av[id];G.avv=G.avv||{};if(G.avv[id])return;G.avv[id]=1;META.av[id]=1;saveMeta();
+ const D=AV_DIF[id];if(D){if(nuova){const t=AV_IL[D[1]]+' gli fa poco, '+AV_IL[D[2]]+' il doppio';banner('Nemico '+D[0],t.charAt(0).toUpperCase()+t.slice(1));logR('Nemico '+D[0]+': '+t+'.','#c0c8d0')}return}
+ const S=AV_SPIEGA[id];if(S&&nuova){banner(S[0],S[1]);logR(S[0]+': '+S[1],'#c0c8d0')}}
+const _killV=kill;
+kill=function(e,src){const vivo=e&&!e.dead&&e.team==='e';_killV(e,src);
+ if(vivo&&e.type==='capoforma'){let n=0;for(const o of ents)if(o.capo===e&&!o.dead){o.st.stun=Math.max(o.st.stun||0,1.5);o.dmg*=.7;o.capo=null;n++}if(n&&!avSim()){ftext(e.x,e.y-24,'La squadra si sbanda','#ffe27a',10);avVista('capo')}}};
+
+/* ---------- nemici che imparano ---------- */
+const _castV=cast;
+cast=function(slot){const w=G&&G.eq[slot],pr=w?lastCast[w]:null;const r=_castV(slot);
+ if(w&&lastCast[w]!==pr&&!G.dg&&!avSim()&&typeof elDi==='function'){const A=APP(),bi=biomeAt(P.x,P.y);A.uso[bi]=A.uso[bi]||{};
+  for(const el of elDi(w)){A.uso[bi][el]=(A.uso[bi][el]||0)+1;if(A.uso[bi][el]>=AV_SOGLIA&&AV_PER_EL[el]&&!(A.scudo[bi]&&A.scudo[bi].fino>=G.day)){A.uso[bi][el]=0;A.scudo[bi]={el,fino:G.day+AV_GIORNI};
+   banner('I nemici hanno imparato',BIOME[bi].n+': si proteggono '+AV_DAL[el]+' fino al giorno '+(G.day+AV_GIORNI));logR('Nemici che imparano: '+BIOME[bi].n+', i nemici si proteggono '+AV_DAL[el]+' fino al giorno '+(G.day+AV_GIORNI)+'. Cambia magia, o cambia terra.','#c0c8d0');avVista('imparano')}}}
+ return r};
+const _dailyTickV=dailyTick;
+dailyTick=function(){_dailyTickV();const A=APP();if(!A)return;for(const bi in A.uso)for(const el in A.uso[bi])A.uso[bi][el]=Math.floor(A.uso[bi][el]*.5);for(const bi in A.scudo)if(A.scudo[bi].fino<G.day)delete A.scudo[bi]};
+
+/* ---------- formazioni ---------- */
+function avFormazione(x,y,d){const g=[],dir=Math.atan2(P.y-y,P.x-x),ux=Math.cos(dir),uy=Math.sin(dir),vx=-uy,vy=ux;
+ const capo=spawnE('capoforma',x,y,{d,aggro:1,noElite:1,noPort:1});g.push(capo);
+ for(const k of[-1,1]){const q=near(x+ux*26+vx*16*k,y+uy*26+vy*16*k,8);g.push(spawnE('scudiero',q[0],q[1],{d,aggro:1,noElite:1,noPort:1}))}
+ const dietro=[R()<.5?'sacerdote':'stregone','balestriere',d>=3.5?'balestriere':'arciere'];
+ dietro.forEach((t,i)=>{const q=near(x-ux*26+vx*(i-1)*18,y-uy*26+vy*(i-1)*18,8);g.push(spawnE(t,q[0],q[1],{d,aggro:1,noElite:1,noPort:1}))});
+ for(const e of g)if(e&&e!==capo){e.capo=capo;e.dmg*=1.15}return g}
+const _mgmtTickV=mgmtTick;
+mgmtTick=function(dt){_mgmtTickV(dt);if(!G||!P||state!=='play')return;
+ for(const e of ents){if(e.dead||!e.dif)continue;if(e.dif.res==='fuoco'&&e.st.burn>0)e.st.burn=0;if(e.rigen&&e.hp<e.mhp)e.hp=Math.min(e.mhp,e.hp+e.mhp*.02*dt)}
+ if(G.dg||avSim())return;Z.fmT=(Z.fmT==null?rnd(120,200):Z.fmT)-dt;if(Z.fmT>0)return;Z.fmT=rnd(150,240);
+ const d=dangerAt(P.x,P.y);if(d<2.5)return;const an=R()*6.283,x=P.x+Math.cos(an)*260,y=P.y+Math.sin(an)*260;if(bossAlive()||solidAt(x,y,7)){Z.fmT=10;return}   // posto sbagliato: si riprova tra poco
+ avFormazione(x,y,d);banner('Una squadra in formazione','Scudi davanti, maghi dietro: aggirala o colpisci da terra');sfx('rumble')};
+
+/* ---------- disegno: aloni delle difese, scudi, capo ---------- */
+const _drawV=draw;
+draw=function(){_drawV();if(state==='title'||!G||!P)return;
+ for(const e of ents){if(e.dead||e.team!=='e')continue;const X=Math.round(e.x-cam.x),Y=Math.round(e.y-cam.y);if(X<-40||Y<-40||X>VW+40||Y>VH+40)continue;
+  if(e.dif){cx.strokeStyle=e.dif.col;cx.globalAlpha=.75;cx.lineWidth=1.5;cx.beginPath();cx.ellipse(X,Y+5,e.r*(e.scale||1)+4,3+e.r*.4,0,0,6.3);cx.stroke();cx.globalAlpha=1;if(R()<.05)part(e.x+rnd(-5,5),e.y-rnd(0,10),e.dif.col,20)}
+  if(e.type==='scudiero'){const a=Math.atan2(P.y-e.y,P.x-e.x),sx=X+Math.cos(a)*9,sy=Y-4+Math.sin(a)*9;cx.fillStyle='#a8b0bc';cx.save();cx.translate(sx,sy);cx.rotate(a);cx.fillRect(-2,-7,4,14);cx.fillStyle='#4a4e5a';cx.fillRect(-1,-5,2,10);cx.restore()}
+  if(e.type==='capoforma'){px(cx,X-1,Y-26,'#3a3430',1,8);px(cx,X,Y-26,'#e0c060',5,3)}}};
+
+/* ---------- Diario e Panoramica ---------- */
+const _renderMenuV=renderMenu;
+renderMenu=function(){_renderMenuV();if(mTab!=='diario'||!G)return;const b=$('mbody');if(!b)return;const v=(META&&META.av)||{};
+ let h='<h3>Nemici e difese</h3><p class="hint">Alcuni nemici hanno un elemento: lo dicono il nome e l’alone colorato. Prendono un quarto dei danni dal loro elemento e il doppio dal debole.</p>';
+ h+=Object.keys(AV_DIF).map(id=>{const D=AV_DIF[id];return v[id]?'<div class="cb"><b style="color:'+D[3]+'">Nemico '+D[0]+'</b>Resiste '+AV_AL[D[1]]+', debole '+AV_AL[D[2]]+'.</div>':'<div class="cb"><b style="color:#777">???</b>Una difesa che non hai ancora incontrato.</div>'}).join('');
+ h+=Object.keys(AV_SPIEGA).map(id=>v[id]?'<div class="cb"><b>'+AV_SPIEGA[id][0]+'</b>'+AV_SPIEGA[id][1]+'</div>':'').join('');
+ b.insertAdjacentHTML('beforeend',h)};
+if(typeof pnDaFare==='function'){const _pnDaFareV=pnDaFare;pnDaFare=function(){const out=_pnDaFareV(),A=APP();if(A)for(const bi in A.scudo){const s=A.scudo[bi];if(s.fino>=G.day)out.push([BIOME[bi].n+': i nemici si proteggono '+AV_DAL[s.el]+' fino al giorno '+s.fino+'. Cambia magia o terra.','g','Magie'])}return out}}
+
+if(window.__dbg)Object.assign(window.__dbg,{AV_DIF,APP,avDaiDifesa,avScegli,avCoperto,avFormazione,avVista,spawnE,makeBoss,dmg,kill,cast,eName,dailyTick});
+
+</script>
+<script>if(typeof viaHTML!=='function'||typeof AR!=='function'||typeof IM!=='function'||typeof SZ!=='function'||typeof AS!=='function'||typeof yRaggio!=='function'||typeof DM!=='function'||typeof accendi!=='function'||typeof pnHTML!=='function'||typeof avFormazione!=='function'||typeof FUS==='undefined'||typeof __dbg==='undefined')window.__showErr('Caricamento incompleto: '+[typeof __dbg,typeof FUS,typeof viaHTML].join(','));</script>
 <script>/* se il telefono passa in verticale durante il gioco, si apre il menu: il gioco va in pausa */
 (function(){const mq=matchMedia('(orientation:portrait) and (max-width:600px)');const f=()=>{if(mq.matches&&typeof state!=='undefined'&&state==='play')try{openMenu()}catch(e){}};if(mq.addEventListener)mq.addEventListener('change',f);else if(mq.addListener)mq.addListener(f);setTimeout(f,0)})();</script>
 <script>/* schermo intero: automatico quando inizi o continui un viaggio da un telefono, e a mano dalle Opzioni.
