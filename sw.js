@@ -1,7 +1,7 @@
 /* Service worker del Sussurro di Pale: tiene il gioco in memoria per giocare senza rete.
-   Versione 4c1828f99b42: a ogni build cambia, il browser scarica la nuova al primo avvio con la rete
+   Versione 4fc455d09e9b: a ogni build cambia, il browser scarica la nuova al primo avvio con la rete
    e la usa dall'avvio dopo. I salvataggi stanno nel localStorage e non vengono toccati. */
-const CACHE='sussurro-4c1828f99b42',FILE=["./", "./index.html", "./manifest.webmanifest", "./icona-192.png", "./icona-512.png"];
+const CACHE='sussurro-4fc455d09e9b',FILE=["./", "./index.html", "./manifest.webmanifest", "./icona-192.png", "./icona-512.png"];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILE)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{if(e.request.method!=='GET')return;

@@ -126,6 +126,8 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 button:focus-visible{outline:2px solid #f0d890;outline-offset:2px}
 @media(max-width:720px){.bar{width:110px}#info{font-size:9px}#voice{font-size:15px}}
 @media(prefers-reduced-motion:reduce){#banner.show,#voice.show{animation-duration:.01s;opacity:1}}
+/* schermi bassi (telefono in orizzontale): le schede stanno su una riga sola che scorre di lato */
+@media (max-height:520px){.mtabs{flex-wrap:nowrap;overflow-x:auto;flex-shrink:0;padding:6px 8px;gap:5px;-webkit-overflow-scrolling:touch}.mtabs button{flex:0 0 auto;min-height:34px;padding:0 10px;font-size:10px}.mtabs .close{position:sticky;right:0;background:#1a1426}}
 /* telefono in verticale: il gioco si gioca di traverso (l'iPad, più largo di 600, non lo vede mai) */
 #ruota{display:none}
 @media (orientation:portrait) and (max-width:600px){#ruota{display:flex;position:fixed;inset:0;z-index:9999;background:#07060a;color:#e8dfc8;align-items:center;justify-content:center;flex-direction:column;gap:16px;text-align:center;padding:24px;font:600 22px 'Pixelify Sans',sans-serif}
@@ -150,14 +152,14 @@ button:focus-visible{outline:2px solid #f0d890;outline-offset:2px}
 <div id="voice"></div>
 <div id="banner"><b></b><span></span></div>
 <div id="boss"><div id="bossn"></div><div class="bar"><i id="bbh"></i></div></div>
-<button id="menuBtn">Zaino</button>
+<button id="menuBtn">Menu</button>
 <div id="joy"><div id="knob"></div></div>
 <button class="sb" id="s0"><i></i><em></em><b></b></button><button class="sb" id="s1"><i></i><em></em><b></b></button><button class="sb" id="s2"><i></i><em></em><b></b></button><button class="sb" id="s3"><i></i><em></em><b></b></button>
 <button id="rit"><i></i><b>Rito</b></button>
 <button id="bomb"><b id="bombt">Bomba</b></button>
 <button id="act">Parla</button>
 <div id="dlg"><div id="dwho"></div><div id="dtxt"></div><div id="dch"></div></div>
-<div class="modal" id="menu"><div class="mwrap"><div class="mtabs"><button data-t="z">Zaino</button><button data-t="covo">Covo</button><button data-t="g">Grimorio</button><button data-t="d">Doni</button><button data-t="m">Mappa</button><button data-t="o">Opzioni</button><button class="close" id="mclose">Riprendi</button></div><div class="msg" id="mmsg"></div><div class="mbody" id="mbody"></div></div></div>
+<div class="modal" id="menu"><div class="mwrap"><div class="mtabs"><button data-t="p">Panoramica</button><button data-t="d">Personaggio</button><button data-t="g">Magie</button><button data-t="z">Oggetti</button><button data-t="covo">Covo e dominio</button><button data-t="m">Mappa</button><button data-t="diario">Diario</button><button data-t="o">Opzioni</button><button class="close" id="mclose">Riprendi</button></div><div class="msg" id="mmsg"></div><div class="mbody" id="mbody"></div></div></div>
 <div class="modal" id="pick"><div class="mwrap" id="pickw"><div class="ptitle" id="ptitle"></div><div class="psub" id="psub"></div><div class="grid" id="pgrid"></div></div></div>
 <div class="modal" id="shop"><div class="mwrap"><div class="mtabs"><b id="shopn" style="padding:10px 4px;font-size:19px"></b><span class="coin" id="shopc" style="align-self:center;font:12px Silkscreen,monospace"></span><button class="close" id="sclose">Vai via</button></div><div class="msg" id="smsg"></div><div class="mbody" id="sbody"></div></div></div>
 <div class="modal" id="covo"><div class="mwrap wide"><div class="mtabs"><button data-ct="covo">Covo</button><button data-ct="ricerca">Ricerca</button><button data-ct="compagnia">Compagnia</button><button data-ct="rete">Rete</button><button data-ct="culto">Culto</button><button data-ct="officine">Officine</button><button data-ct="rapporti">Rapporti</button><button class="close" id="cclose">Esci</button></div><div id="cres"></div><div class="msg" id="cmsg"></div><div class="mbody" id="cbody"></div></div></div>
@@ -1837,8 +1839,9 @@ function vx(w,k){return!!(G&&G.vx&&G.vx[w]&&G.vx[w][k])}
 function slots(w){const g=grade(w);return 1+(g>=3?1:0)+(g>=7?1:0)}
 function hg(w,id){if(!G||!G.gl)return false;const L=G.gl[w];if(L)for(const g of L){if(g.id===id)return true;if(g.c&&'c_'+g.c===id)return true}return!!(G.sm&&G.sm[w]&&G.sm[w].includes(id))}
 function rollGlyph(r){r=r||R;return{id:GLK[Math.floor(r()*GLK.length)],c:r()<.2?Object.keys(CUR)[Math.floor(r()*4)]:0}}
-function glName(g){M2();return(G.glk[g.id]?GL[g.id][0]:'Glifo '+G.gln[g.id])+(g.ck&&g.c?' ('+CUR[g.c][0].toLowerCase()+')':'')}
-function glDesc(g){M2();return G.glk[g.id]?GL[g.id][1]+(g.ck&&g.c?' Maledetto: '+CUR[g.c][1]+'.':''):'Non sai cosa faccia finché non lo monti.'}
+// il glifo si riconosce appena lo trovi; resta nascosto solo se è maledetto (si scopre montandolo o facendolo esaminare)
+function glName(g){M2();return GL[g.id][0]+(g.ck&&g.c?' ('+CUR[g.c][0].toLowerCase()+')':'')}
+function glDesc(g){M2();return GL[g.id][1]+(g.ck?(g.c?' Maledetto: '+CUR[g.c][1]+'.':' Non è maledetto.'):' Non sai se è maledetto.')}
 function addGlyph(g){M2();G.glb.push(g);ftext(P.x,P.y-26,glName(g),'#c9b2ff',10);for(let i=0;i<12;i++)part(P.x,P.y,'#c9b2ff',50)}
 
 /* ---------- gradi: pesca di tre ---------- */
@@ -1956,11 +1959,12 @@ const _drawItem4=drawItem;drawItem=function(it){if(it.k!=='gl'){_drawItem4(it);r
 
 /* ---------- grimorio: glifi ---------- */
 const _renderMenu4=renderMenu;renderMenu=function(){_renderMenu4();if(mTab!=='g'||!G)return;M2();const bs='style="margin:4px 4px 0 0;padding:4px 8px;font-size:11px"',base=G.warrens.filter(w=>VIA[w]);
- let h='<h3>Glifi</h3><p class="hint">Si trovano nei forzieri, addosso alle élite e dai mercanti. Ogni warren ha uno slot, due dal grado III, tre dal grado VII. Un glifo sconosciuto rivela cosa fa solo quando lo monti, e uno su cinque è maledetto: non si stacca senza 3 segreti.</p>';
+ let h='<h3>Glifi</h3><p class="hint">Si trovano nei forzieri, addosso alle élite e dai mercanti. Ogni warren ha uno slot, due dal grado III, tre dal grado VII. Appena lo trovi sai cosa fa. Uno su cinque però è maledetto, e non lo sai: lo scopri montandolo (e allora non si stacca senza 3 segreti), oppure lo fai esaminare dalla biblioteca del covo per 2 segreti.</p>';
  h+=base.map(w=>{const L=G.gl[w]||[],n=slots(w);let s='';for(let i=0;i<n;i++){const g=L[i];s+=g?'<button class="btn" '+bs+' '+(g.c?'data-gp="'+w+'|'+i+'"':'data-gu="'+w+'|'+i+'"')+'>'+glName(g)+(g.c?' · purifica (3)':' · togli')+'</button>':'<span class="btn" '+bs+' style="opacity:.4">vuoto</span>'}return'<div class="cb"><b style="color:'+W[w].col+'">'+W[w].n+'</b>'+s+'</div>'}).join('');
- if(G.glb.length)h+='<div class="grid">'+G.glb.map((g,i)=>'<div class="card" style="--wc:#c9b2ff"><b>'+glName(g)+'</b><span>'+glDesc(g)+'</span><div>'+base.filter(w=>(G.gl[w]||[]).length<slots(w)).map(w=>'<button class="btn" '+bs+' data-gm="'+w+'|'+i+'">Su '+W[w].n+'</button>').join('')+'</div></div>').join('')+'</div>';else h+='<p class="hint">Non hai glifi da montare.</p>';
+ if(G.glb.length)h+='<div class="grid">'+G.glb.map((g,i)=>'<div class="card" style="--wc:#c9b2ff"><b>'+glName(g)+'</b><span>'+glDesc(g)+'</span><div>'+base.filter(w=>(G.gl[w]||[]).length<slots(w)).map(w=>'<button class="btn" '+bs+' data-gm="'+w+'|'+i+'">Su '+W[w].n+'</button>').join('')+(g.ck?'':'<button class="btn" '+bs+' data-gx="'+i+'"'+(bl('biblioteca')>=1&&(G.res.segreti||0)>=2?'':' disabled')+'>Fai esaminare (2 segreti)</button>')+'</div></div>').join('')+'</div>';else h+='<p class="hint">Non hai glifi da montare.</p>';
  $('mbody').insertAdjacentHTML('beforeend',h)};
-$('mbody').addEventListener('click',ev=>{const t=ev.target.closest('[data-gm],[data-gu],[data-gp]');if(!t||!G)return;ev.stopPropagation();M2();let msg='';
+$('mbody').addEventListener('click',ev=>{const t=ev.target.closest('[data-gm],[data-gu],[data-gp],[data-gx]');if(!t||!G)return;ev.stopPropagation();M2();let msg='';
+ if(t.dataset.gx!=null){const g=G.glb[+t.dataset.gx];if(!g)return;if(bl('biblioteca')<1)msg='Serve la biblioteca al covo.';else if((G.res.segreti||0)<2)msg='Servono 2 segreti.';else{G.res.segreti-=2;g.ck=1;msg=g.c?'La biblioteca lo esamina: è maledetto ('+CUR[g.c][1]+'). Meglio non montarlo.':'La biblioteca lo esamina: è pulito.'}}
  if(t.dataset.gm){const[w,i]=t.dataset.gm.split('|'),g=G.glb[+i];if(!g||(G.gl[w]||[]).length>=slots(w))return;G.glb.splice(+i,1);(G.gl[w]=G.gl[w]||[]).push(g);const was=G.glk[g.id];G.glk[g.id]=1;if(g.c){g.ck=1;msg='Il glifo morde: è '+GL[g.id][0]+', ed è maledetto ('+CUR[g.c][1]+').';flash={a:.3,col:'#e0407a'}}else msg=(was?'':'Lo riconosci: ')+GL[g.id][0]+' su '+W[w].n+'.'}
  if(t.dataset.gu){const[w,i]=t.dataset.gu.split('|'),g=(G.gl[w]||[])[+i];if(!g||g.c)return;G.gl[w].splice(+i,1);G.glb.push(g);msg='Glifo staccato.'}
  if(t.dataset.gp){const[w,i]=t.dataset.gp.split('|'),g=(G.gl[w]||[])[+i];if(!g)return;if((G.res.segreti||0)<3){msg='Servono 3 segreti per purificarlo.'}else{G.res.segreti-=3;g.c=0;msg='Il glifo è purificato. Ora puoi staccarlo.'}}
@@ -2354,7 +2358,7 @@ openFork=function(key){const[w,gs]=key.split(':'),g=+gs;M2();if(!VIA[w]||grade(w
 
 /* ---------- Libro delle imprese nel Grimorio ---------- */
 const _renderMenuI=renderMenu;
-renderMenu=function(){_renderMenuI();if(mTab!=='g'||!G)return;const I=IM(),note=Object.keys(IMP).filter(id=>META.imp[id]),nasc=Object.keys(IMP).length-note.length;
+renderMenu=function(){_renderMenuI();if(mTab!=='diario'||!G)return;const I=IM(),note=Object.keys(IMP).filter(id=>META.imp[id]),nasc=Object.keys(IMP).length-note.length;
  let h='<h3 style="margin:14px 0 6px">Libro delle imprese</h3><p class="hint">Le imprese non si leggono da nessuna parte: si scoprono compiendole. Ognuna, una volta per viaggio, regala due carte sigillate.</p><p style="margin:0 0 8px;color:#b8acc8">';
  h+=note.length?note.map(id=>'<b style="color:'+(I.done[id]?'#ffd27a':'#c8c0d0')+'">'+IMP[id][0]+'</b>: '+IMP[id][1]+(I.done[id]?' (fatta in questo viaggio)':'')).join('<br>'):'Nessuna impresa scoperta.';
  h+=(nasc?'<br><span style="color:#7a7088">'+nasc+' imprese ancora nascoste.</span>':'')+'</p>';
@@ -3518,7 +3522,7 @@ hud=function(){_hudR();if(!G||!P)return;let el=document.getElementById('chips2')
 
 /* ---------- Grimorio: le reazioni scoperte ---------- */
 const _renderMenuR=renderMenu;
-renderMenu=function(){_renderMenuR();if(mTab!=='g'||!G)return;const b=document.getElementById('mbody');if(!b)return;const viste=(META&&META.rz)||{};
+renderMenu=function(){_renderMenuR();if(mTab!=='diario'||!G)return;const b=document.getElementById('mbody');if(!b)return;const viste=(META&&META.rz)||{};
  let h='<h3>Reazioni</h3><p class="hint">Gli elementi: Telas fuoco, Serc fulmine, Meanas e Rashan ombra, D’riss pietra, Thyr luce, Denul vita, Hood morte. Le fusioni sono reazioni stabili: non si ritorcono contro di te.</p>';
  h+=Object.keys(RZ_N).map(k=>viste[k]?'<div class="cb"><b>'+RZ_N[k][0]+'</b>'+RZ_N[k][1]+'</div>':'<div class="cb"><b style="color:#777">???</b>Una reazione che non hai ancora visto.</div>').join('');
  b.insertAdjacentHTML('beforeend',h)};
@@ -3526,7 +3530,172 @@ renderMenu=function(){_renderMenuR();if(mTab!=='g'||!G)return;const b=document.g
 if(window.__dbg)Object.assign(window.__dbg,{RZ_SPENTE,RZ,MT,piove,meteoOggi,bagnato,accendi,rzFuochi,reazPulisci,rzGas,rzMuta,elDi,haEl,RZ_N,dmg,kill,cast,eboom,boom,aim,dailyTick});
 
 </script>
-<script>if(typeof viaHTML!=='function'||typeof AR!=='function'||typeof IM!=='function'||typeof SZ!=='function'||typeof AS!=='function'||typeof yRaggio!=='function'||typeof DM!=='function'||typeof accendi!=='function'||typeof FUS==='undefined'||typeof __dbg==='undefined')window.__showErr('Caricamento incompleto: '+[typeof __dbg,typeof FUS,typeof viaHTML].join(','));</script>
+<script>
+/* =====================================================================
+   CHIAREZZA (interfaccia): il gioco spiega meglio sé stesso.
+   - Il menu si apre sulla Panoramica: rango e prossimo obiettivo con i
+     requisiti, le cose da fare (prove, minacce, richieste, incarichi,
+     glifi), stato, magie con il progresso del grado, ricchezze, oggetti.
+     Ogni riquadro porta alla scheda giusta.
+   - Schede per argomento: Panoramica, Personaggio, Magie, Oggetti, Covo e
+     dominio, Mappa, Diario (rapporti, imprese, reazioni), Opzioni.
+   - Mappa: un'icona per ogni tipo di luogo, nome e stato del luogo toccato,
+     legenda fatta dei soli tipi che conosci.
+   - HUD: una riga con il prossimo obiettivo ("Verso Mago 2/3"): toccandola
+     apri la Panoramica. Un avviso a ogni requisito completato.
+   ===================================================================== */
+const MP={ // tipo: [nome del tipo, colore, icona, cosa ci fai]
+ covo:['Il tuo covo','#7ef0ff','covo','Il tuo rifugio: costruisci, studi, recluti, gestisci il dominio.'],
+ villaggio:['Villaggio','#ffd8a0','casa','Incarichi, mercante, locanda, predicare. Ci si può comprare casa.'],
+ mercante:['Mercante','#e8c050','borsa','Compra e vendi. Davanti c’è un cartello: la bottega si può comprare.'],
+ santuario:['Altare','#7ee0a0','altare','Una preghiera, un dono, a volte un prezzo. Ci si può costruire un tempio.'],
+ tana:['Tana','#ff6060','teschio','Una bestia forte. Uccidila per il suo forziere.'],
+ accampamento:['Accampamento','#ff6060','tenda','Predoni in gruppo. Bottino, e incarichi dei villaggi.'],
+ rovine:['Rovine','#c8a070','colonne','Da esplorare: forzieri e nemici.'],
+ viandante:['Incontro','#a0c8ff','persona','Qualcuno lungo la strada. Ogni incontro è una scelta.'],
+ catacombe:['Sotterraneo','#b0a090','arco','Un dungeon a piani. In fondo un boss, e a volte una porta dei warren.'],
+ torre:['Torre di guardia','#e0e0e0','torre','Dalla cima vedi lontano. Da Signore ci si costruisce una fortezza.'],
+ pietra:['Pietra degli spiriti','#bba4ff','pietra','Un rito da difendere fino in fondo.'],
+ nido:['Nido','#ff9040','nido','Uova e bestie che le difendono.'],
+ tumulo:['Tumulo antico','#bba4ff','tumulo','Qui si apre il primo capitolo della storia.'],
+ porta:['Porta della città','#bba4ff','porta','L’ingresso di Darujhistan.'],
+ majesty:['Collina di Majesty','#ff80c0','corona','Dove la scheggia vuole arrivare. Fine del primo capitolo.'],
+ varco:['Porta dei warren','#ffffff','portale','Una prova a ondate: dall’altra parte c’è un warren, del colore della porta.'],
+ cerchio:['Cerchio di pietre nere','#e0407a','cerchio','Un rituale proibito: un warren subito, un prezzo per sempre.'],
+ soglia:['Torre dei Nomi','#f0d890','torre2','La prova per diventare Mago.'],
+ rocca:['Rocca','#d0a060','castello','La prova per diventare Signore. Poi la rocca è tua.'],
+ miniera:['Miniera','#8a7a60','piccone','Da liberare dai predoni. Da Mago si registra a tuo nome.']};
+const MP_IC={
+ covo:["....#......","....##.....","....###....","....#......","...#####...","..#######..",".#########.","..#ooooo#..","..#oo#oo#..","..#oo#oo#..","..#######.."],
+ casa:[".....#.....","....###....","...#####...","..#######..",".#########.","..#######..","..#oo#oo#..","..#oo#oo#..","..###o###..","..###o###..","..#######.."],
+ borsa:["...o...o...","....ooo....",".....#.....","...#####...","..###o###..","..##o#o##..","..#######..","..##o#o##..","..###o###..","...#####...","....###...."],
+ altare:[".....#.....","....###....","....#o#....",".....#.....","...#####...","...#ooo#...","...#ooo#...","...#ooo#...","..#######..","..#######..","..........."],
+ teschio:["...#####...","..#######..",".#########.",".##oo#oo##.",".##oo#oo##.",".#########.","..###o###..","...#####...","...#o#o#...","...#####...","..........."],
+ tenda:[".....#.....","....###....","....#o#....","...##o##...","...#ooo#...","..##ooo##..","..#ooooo#..",".##ooooo##.",".#oooooo##.","###########","..........."],
+ colonne:["...........",".##.....##.",".##..#..##.",".##..##.##.",".##..##.##.",".##.....##.",".##..##.##.",".##..##.##.","###########","###########","..........."],
+ persona:["....###....","....###....","....###....",".....#.....","...#####...","..#.###.#..","....###....","....#.#....","...##.##...","...........","..........."],
+ arco:["...#####...","..#######..",".###ooo###.",".##ooooo##.",".##ooooo##.",".##o###o##.",".##o#.#o##.",".##ooooo##.",".#########.","...........","..........."],
+ torre:["..#.#.#.#..","..#######..","...#####...","...##o##...","...#####...","...#####...","...##o##...","...#####...","..#######..","..#######..","..........."],
+ pietra:["....###....","...#####...","...##o##...","...#####...","...##o##...","...#####...","...#####...","...#####...","..#######..",".#########.","..........."],
+ nido:["...........","...........","..#.###.#..","...#####...","..##o#o##..",".##ooooo##.",".#ooo#ooo#.",".##ooooo##.","..#######..","...........","..........."],
+ tumulo:["...........","...........","....###....","...#####...","..###o###..",".####o####.","#####o#####","###########","#o###o###o#","...........","..........."],
+ porta:["##.#.#.#.##","###########","###########","##..ooo..##","##.ooooo.##","##.ooooo.##","##.ooooo.##","##.ooooo.##","###########","...........","..........."],
+ corona:["...........","#....#....#","##..###..##","###.###.###","###########","###########","#o##o#o##o#","###########","...........","...........","..........."],
+ portale:["...#####...","..#ooooo#..",".#oo###oo#.","#oo#...#oo#","#o#.....#o#","#o#.....#o#","#o#.....#o#","#oo#...#oo#",".#oo###oo#.","..#ooooo#..","...#####..."],
+ cerchio:["....#.#....","..#.....#..","...........","#.........#","...........","#....o....#","...........","#.........#","...........","..#.....#..","....#.#...."],
+ torre2:["...#.#.#...","...#####...","...##o##...","...#####...","...#ooo#...","...#####...","...##o##...","...#####...","..#######..",".#########.","..........."],
+ castello:["#.#.....#.#","###.#.#.###","###########","##o#####o##","###########","###.....###","###.ooo.###","###.ooo.###","###########","...........","..........."],
+ piccone:["..#####....",".##ooo##...",".#.....#...",".....##....","....##.....","...##......","..##.......",".##........","##.........","#..........","..........."]};
+function mpScuro(c){const n=parseInt((c||'#ffffff').slice(1),16);return'rgb('+((n>>16&255)*.45|0)+','+((n>>8&255)*.45|0)+','+((n&255)*.45|0)+')'}
+function mpColore(p){if(p.type==='varco'&&typeof arcHex==='function')return arcHex(p.w);return(MP[p.type]||['','#ffffff'])[1]}
+function mpIcona(g,p,X,Y,s,alpha){const ic=MP_IC[(MP[p.type]||[])[2]];const col=mpColore(p),sc=mpScuro(col);g.globalAlpha=.85*alpha;g.fillStyle='#000';g.fillRect(X-6*s,Y-6*s,13*s,13*s);g.globalAlpha=alpha;
+ if(!ic){g.fillStyle=col;g.fillRect(X-3*s,Y-3*s,7*s,7*s);g.globalAlpha=1;return}
+ for(let y=0;y<11;y++)for(let x=0;x<11;x++){const ch=ic[y][x];if(ch==='.')continue;g.fillStyle=ch==='#'?col:sc;g.fillRect(X+(x-5)*s,Y+(y-5)*s,s,s)}g.globalAlpha=1}
+function mpVisibile(p){const st=G.poi[p.id];return!!(st&&(st.known||M.seen[p.y*WW+p.x]))}
+function mpNome(p){const t=p.type;
+ if(t==='villaggio'||t==='miniera')return p.name||MP[t][0];if(t==='rocca')return p.nome||'Rocca';
+ if(t==='mercante')return(MERCN[p.kind]||'Mercante')+(p.city?' a Darujhistan':p.luogo?' a '+p.luogo:'');
+ if(t==='santuario')return(GODN[p.god]||'Altare')+(p.luogo?' a '+p.luogo:'');
+ if(t==='tana')return'Tana: '+((BK[p.boss]&&BK[p.boss].n)||'una bestia');
+ if(t==='viandante')return(typeof SLN!=='undefined'&&SLN[p.sl])||'Incontro';
+ if(t==='varco')return typeof arcNome==='function'?arcNome(p.w):'Porta dei warren';
+ if(t==='catacombe')return p.city?'Fogne di Darujhistan':'Sotterraneo';
+ if(t==='torre')return'Torre di guardia'+(p.luogo?' a '+p.luogo:'');
+ return(MP[t]||[POIN[t]||'Luogo'])[0]}
+function mpStato(p){const s=PS(p.id),A=typeof AS==='function'?AS():null,out=[];
+ if(p.type==='covo')return['È casa tua.'];
+ if(s.done)out.push({tana:'La bestia è morta.',accampamento:'Ripulito.',rovine:'Già esplorate.',santuario:'L’altare ha già dato.',viandante:'Incontro concluso.',pietra:'Rito compiuto.',tumulo:'Già aperto.',majesty:'Il primo capitolo è chiuso.',varco:'Porta chiusa.',cerchio:'Rituale compiuto.',miniera:'Liberata.',torre:'Già salita.'}[p.type]||'Fatto.');
+ else if(s.tried&&p.type==='varco')out.push('Porta chiusa: l’hai già attraversata.');
+ else out.push(s.visited?'Visitato, ma c’è ancora qualcosa da fare.':'Non ancora visitato.');
+ if(G.dom)for(const o of domDi(p))out.push('Tua: '+domNome(o)+(o.st==='min'?', minacciata (difendila entro il giorno '+o.sc+')':o.st==='persa'?', perduta':''));
+ if(A){if(p.type==='soglia'&&A.prova===1)out.push('La prova per diventare Mago ti aspetta qui.');if(p.type==='rocca'&&A.prova===2)out.push('La prova per diventare Signore ti aspetta qui.');if(p.type==='rocca'&&A.rocca===p.id)out.push(A.ass?'La tua rocca è sotto assedio.':A.persa?'La tua rocca è caduta.':'È la tua rocca.')}
+ for(const k in G.q){const q=G.q[k];if(q.t===p.id&&!q.claimed)out.push('Qui c’è un incarico di un villaggio.')}
+ return out}
+
+/* ---------- mappa ---------- */
+const _drawMapC=drawMap;
+drawMap=function(){_drawMapC();const c=$('mapc');if(!c||!WD||!G||G.dg)return;const g=c.getContext('2d'),s=3,sel=Z.mapSel;
+ for(const p of WD.pois){if(!mpVisibile(p))continue;const st=PS(p.id),fatto=st.done||(p.type==='varco'&&st.tried);mpIcona(g,p,p.x*s,p.y*s,2,fatto?.5:1);
+  if(G.dom){const mie=domDi(p);if(mie.length){g.strokeStyle=mie.some(o=>o.st!=='ok')?'#ff5050':'#f0d890';g.lineWidth=2;g.strokeRect(p.x*s-14,p.y*s-14,28,28)}}}
+ for(const q in G.q){const qq=G.q[q];if(qq.claimed)continue;const t=WD.pois[qq.t];if(!t)continue;g.strokeStyle='#ffffff';g.lineWidth=2;g.beginPath();g.arc(t.x*s,t.y*s,18,0,6.3);g.stroke()}
+ const px0=Math.floor(P.x/T)*s,py0=Math.floor(P.y/T)*s;g.fillStyle='#000';g.fillRect(px0-6,py0-6,13,13);g.fillStyle='#fff';g.fillRect(px0-4,py0-4,9,9);
+ if(sel!=null&&WD.pois[sel]){const p=WD.pois[sel];g.strokeStyle='#ffe27a';g.lineWidth=3;g.beginPath();g.arc(p.x*s,p.y*s,20,0,6.3);g.stroke()}};
+const MP_ICONE={};
+function mpIconaURL(tipo){if(MP_ICONE[tipo])return MP_ICONE[tipo];const c=document.createElement('canvas');c.width=c.height=26;mpIcona(c.getContext('2d'),{type:tipo,w:'telas'},13,13,2,1);return MP_ICONE[tipo]=c.toDataURL()}
+function mpLegenda(){const tipi=[];for(const p of WD.pois)if(mpVisibile(p)&&!tipi.includes(p.type))tipi.push(p.type);
+ let h='<span><i style="background:#fff;border:1px solid #000"></i>Tu</span>';h+=tipi.filter(t=>MP[t]).map(t=>'<span><img src="'+mpIconaURL(t)+'" alt="" style="width:16px;height:16px;image-rendering:pixelated;vertical-align:middle;margin-right:4px">'+MP[t][0]+'</span>').join('');
+ if(Object.keys(G.q||{}).length)h+='<span><i style="background:transparent;border:2px solid #fff;border-radius:50%"></i>Incarico</span>';if(G.dom&&domMie().length)h+='<span><i style="background:transparent;border:2px solid #f0d890"></i>Tua proprietà</span>';
+ return h}
+function mpInfo(p){const box=$('mapinfo');if(!box)return;if(!p){box.innerHTML='<p class="hint">Tocca un luogo sulla mappa per sapere cos’è.</p>';return}
+ const T0=MP[p.type]||[POIN[p.type]||'Luogo','#fff','',''];
+ box.innerHTML='<div class="cb"><b style="color:'+mpColore(p)+'">'+mpNome(p)+'</b>'+T0[0]+'. '+T0[3]+'<br>'+mpStato(p).join('<br>')+'</div>'}
+
+/* ---------- menu: Panoramica, Diario, mappa ---------- */
+const _openMenuC=openMenu;
+openMenu=function(){mTab='p';return _openMenuC()};
+function pnBottone(go,txt){return'<button class="btn" data-go="'+go+'" style="margin:6px 6px 0 0;padding:5px 10px;font-size:11px">'+txt+'</button>'}
+function pnRiquadro(titolo,corpo,bottoni){return'<div class="card" style="--wc:#c8b070;cursor:default"><b>'+titolo+'</b><div style="margin-top:4px;line-height:1.55">'+corpo+'</div>'+(bottoni||'')+'</div>'}
+function pnDaFare(){const out=[],A=typeof AS==='function'?AS():null;
+ if(A&&A.prova>A.r)out.push(['La prova per diventare '+ASC_NOMI[A.prova]+' ti aspetta '+(A.prova===1?'alla Torre dei Nomi':'alla rocca')+'. Finché aspetti, la Caccia sale.','m','Mappa']);
+ if(A&&A.ass&&A.rocca!=null)out.push(['La tua rocca è sotto assedio: difendila entro il giorno '+A.ass.g+'.','m','Mappa']);
+ if(G.dom){for(const o of domMie()){if(o.st==='min')out.push([domNome(o)+' è minacciata: difendila entro il giorno '+o.sc+'.','dom','Dominio']);if(o.st==='persa')out.push([domNome(o)+' è perduta: riprendila con le armi.','m','Mappa'])}
+  const ric=domAdVivi().filter(a=>a.ric);if(ric.length)out.push([(ric.length===1?ric[0].nome+' ti chiede ':ric.length+' adepti ti chiedono ')+(ric.length===1?AD_RIC[ric[0].ric.k][0]:'qualcosa')+'.','dom','Dominio'])}
+ for(const k in G.q){const q=G.q[k];if(q.claimed)continue;const t=WD.pois[q.t];if(t)out.push(['Incarico: '+mpNome(t)+(PS(q.t).done?', fatto: torna a riscuotere.':'.'),'m','Mappa'])}
+ if(G.glb&&G.glb.length)out.push(['Hai '+G.glb.length+(G.glb.length===1?' glifo':' glifi')+' da montare.','g','Magie']);
+ if(G.hunt>=80)out.push(['La Caccia è alta: l’Artiglio ti sta per trovare. Dormi in un rifugio o usa documenti falsi.','z','Oggetti']);
+ if(G.missions&&G.missions.length)out.push([G.missions.length+(G.missions.length===1?' missione':' missioni')+' della compagnia in corso.','dom','Covo']);
+ return out}
+function pnHTML(){const A=typeof AS==='function'?AS():null;let h='<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))">';
+ // rango e prossimo obiettivo
+ if(A){let c='<b style="color:#f0d890">'+ASC_NOMI[A.r]+'</b> · fama '+Math.floor(A.fama);
+  if(A.r<2){const nx=A.r+1,q=ascReq(nx),f=q.filter(x=>x[1]).length;c+='<br>Per diventare <b>'+ASC_NOMI[nx]+'</b> ('+f+'/'+q.length+'):<br>'+q.map(x=>(x[1]?'<em style="font-style:normal;color:#8ad06a">fatto</em> ':'<em style="font-style:normal;color:#e08a6a">manca</em> ')+x[0]).join('<br>');
+   if(nx===1)c+='<br><em class="hint" style="font-style:normal">Il grado sale usando il warren. Gli Artigli escono di notte tra le rovine e a Darujhistan, o quando la Caccia è piena. La fama viene da boss, imprese e porte dei warren.</em>'}
+  else c+='<br>Sei al rango più alto che il mondo conosce, per ora.';
+  h+=pnRiquadro('Il tuo cammino',c,pnBottone('d','Rango e doni'))}
+ const df=pnDaFare();h+=pnRiquadro('Da fare',df.length?df.map(x=>'· '+x[0]+' '+pnBottone(x[1],x[2])).join('<br>'):'Niente di urgente.');
+ // stato
+ const notte=isNight(),met=typeof piove==='function'?(piove()?', piove':meteoOggi()?', giornata di pioggia':''):'';
+ h+=pnRiquadro('Stato','Giorno '+G.day+', '+(notte?'notte':'giorno')+met+'. '+(G.dg?(Z.dgName||'Sottoterra'):BIOME[biomeAt(P.x,P.y)].n)+'.<br>Vita '+Math.ceil(P.hp)+'/'+P.mhp+' · Potere '+Math.floor(P.mp)+'/'+P.mmp+' · Caos '+Math.round(P.chaos)+' · Caccia '+Math.round(G.hunt)+bar(G.hunt/100,G.hunt>80?'#e04040':'#b8a890'));
+ // magie
+ const eq=G.eq.filter(w=>w);h+=pnRiquadro('Magie',eq.length?eq.map(w=>{const g=VIA[w]?grade(w):null,nx=g!=null&&g<VT2.length?VT2[g]:null;return'<b style="color:'+W[w].col+'">'+W[w].n+'</b>'+(g!=null?' grado '+(g?ROM[g-1]:'0')+(nx?bar((G.wxp[w]||0)/nx,W[w].col):''):' (fusione)')}).join(''):'Nessun warren equipaggiato.',pnBottone('g','Magie'));
+ // ricchezze e dominio
+ let r=G.coins+' monete · '+(G.res.materiali||0)+' materiali · '+(G.res.reagenti||0)+' reagenti · '+(G.res.segreti||0)+' segreti · '+(G.res.fede||0)+' fede';
+ if(G.dom){const mie=domMie(),tot={};for(const o of mie)if(o.st==='ok'){const rr=domRend(o);for(const k in rr)tot[k]=(tot[k]||0)+rr[k]}r+='<br>'+(mie.length?mie.length+(mie.length===1?' proprietà':' proprietà')+', ogni alba '+(Object.keys(tot).map(k=>tot[k]+' '+RESN[k]).join(', ')||'niente'):'Nessuna proprietà: cerca i cartelli.')+' · adepti '+domAdVivi().length+'/'+domAdCap()}
+ h+=pnRiquadro('Ricchezze e dominio',r,pnBottone('dom','Covo e dominio'));
+ // oggetti
+ const fi=FK.reduce((s,k)=>s+(G.inv.f[k]||0),0),ign=FK.filter(k=>G.inv.f[k]>0&&!G.idf[k]).length,bo=MKS.reduce((s,k)=>s+(G.inv.m[k]||0),0);
+ h+=pnRiquadro('Oggetti',fi+(fi===1?' fiala':' fiale')+(ign?' ('+ign+(ign===1?' tipo sconosciuto':' tipi sconosciuti')+')':'')+' · '+bo+' bombe · '+G.rel.length+' reliquie indossate'+(G.bag.length?', '+G.bag.length+' nella borsa':''),pnBottone('z','Oggetti'));
+ return h+'</div>'}
+function dirHTML(){const L=(G.log||[]).slice(0,15);return'<h3>Cosa è successo</h3>'+(L.length?L.map(l=>'<div class="cb"><b style="color:'+(l.col||'#f0d890')+'">Giorno '+l.d+'</b>'+l.t+'</div>').join(''):'<p class="hint">Ancora niente.</p>')}
+const _renderMenuC=renderMenu;
+renderMenu=function(){_renderMenuC();const b=$('mbody');if(!b||!G)return;
+ if(mTab==='p')b.innerHTML=pnHTML();
+ if(mTab==='diario')b.insertAdjacentHTML('afterbegin',dirHTML());
+ if(mTab==='m'&&!G.dg){const lg=b.querySelector('.legend');if(lg)lg.innerHTML=mpLegenda();if(!$('mapinfo'))b.insertAdjacentHTML('afterbegin','<div id="mapinfo"></div>');mpInfo(Z.mapSel!=null?WD.pois[Z.mapSel]:null);
+  const c=$('mapc');if(c&&!c.dataset.tocco){c.dataset.tocco=1;c.style.cursor='pointer';c.addEventListener('click',ev=>{const r=c.getBoundingClientRect(),x=(ev.clientX-r.left)*c.width/r.width,y=(ev.clientY-r.top)*c.height/r.height;let best=null,bd=24;
+   for(const p of WD.pois){if(!mpVisibile(p))continue;const d=Math.hypot(p.x*3-x,p.y*3-y);if(d<bd){bd=d;best=p}}Z.mapSel=best?best.id:null;drawMap();mpInfo(best)})}}};
+$('mbody').addEventListener('click',ev=>{const t=ev.target.closest('[data-go]');if(!t)return;ev.stopPropagation();const go=t.dataset.go;
+ if(go==='dom'){closeMenu();openCovo('dominio');return}mTab=go;$('mmsg').textContent='';renderMenu()},true);
+// dalla scheda Covo e dominio del menu si arriva dritti al dominio
+const _openCovoC=openCovo;
+openCovo=function(tab,inn){if(!tab&&(state==='menu'||Z.daMenu))tab='dominio';Z.daMenu=0;return _openCovoC(tab,inn)};
+$('menu').addEventListener('click',ev=>{if(ev.target.closest('[data-t="covo"]'))Z.daMenu=1},true);   // il gioco chiude il menu prima di aprire il covo
+
+/* ---------- HUD: il prossimo obiettivo, e un avviso per ogni requisito completato ---------- */
+function obTesto(){const A=typeof AS==='function'?AS():null;if(!A)return'';if(A.prova>A.r)return'Prova pronta: '+(A.prova===1?'Torre dei Nomi':'la rocca');if(A.r>=2)return'';const q=ascReq(A.r+1);return'Verso '+ASC_NOMI[A.r+1]+' '+q.filter(x=>x[1]).length+'/'+q.length}
+const _hudC=hud;
+hud=function(){_hudC();if(!G||!P)return;let el=$('obj');if(!el){const lv=$('lv');if(!lv)return;el=document.createElement('div');el.id='obj';el.style.cssText='pointer-events:auto;cursor:pointer;color:#f0d890;font-size:10px;margin:2px 0 3px;text-decoration:underline dotted';el.title='Apri la Panoramica';
+  el.addEventListener('click',ev=>{ev.stopPropagation();if(state==='play')openMenu()});lv.after(el)}
+ const t=obTesto();if(el.textContent!==t)el.textContent=t;el.style.display=t?'block':'none'};
+const _mgmtTickC=mgmtTick;
+mgmtTick=function(dt){_mgmtTickC(dt);const A=G&&G.asc;if(!A||A.r>=2||(window.SIM&&SIM.attivo))return;Z.obT=(Z.obT||0)-dt;if(Z.obT>0)return;Z.obT=1;
+ const nx=A.r+1,q=ascReq(nx),f=q.filter(x=>x[1]).length;A.rq=A.rq||{};const nuovo=!A.rq['i'+nx];
+ q.forEach((x,i)=>{const k=nx+':'+i;if(x[1]&&!A.rq[k]){A.rq[k]=1;if(!nuovo){banner('Obiettivo raggiunto',x[0]+'. Verso '+ASC_NOMI[nx]+': '+f+'/'+q.length);logR('Obiettivo raggiunto verso '+ASC_NOMI[nx]+': '+x[0]+' ('+f+'/'+q.length+').','#f0d890')}}});A.rq['i'+nx]=1};
+
+if(window.__dbg)Object.assign(window.__dbg,{MP,mpNome,mpStato,mpInfo,pnHTML,pnDaFare,obTesto,openMenu,drawMap});
+
+</script>
+<script>if(typeof viaHTML!=='function'||typeof AR!=='function'||typeof IM!=='function'||typeof SZ!=='function'||typeof AS!=='function'||typeof yRaggio!=='function'||typeof DM!=='function'||typeof accendi!=='function'||typeof pnHTML!=='function'||typeof FUS==='undefined'||typeof __dbg==='undefined')window.__showErr('Caricamento incompleto: '+[typeof __dbg,typeof FUS,typeof viaHTML].join(','));</script>
 <script>/* se il telefono passa in verticale durante il gioco, si apre il menu: il gioco va in pausa */
 (function(){const mq=matchMedia('(orientation:portrait) and (max-width:600px)');const f=()=>{if(mq.matches&&typeof state!=='undefined'&&state==='play')try{openMenu()}catch(e){}};if(mq.addEventListener)mq.addEventListener('change',f);else if(mq.addListener)mq.addListener(f);setTimeout(f,0)})();</script>
 <script>/* schermo intero: automatico quando inizi o continui un viaggio da un telefono, e a mano dalle Opzioni.
