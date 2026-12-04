@@ -4239,7 +4239,548 @@ const _pnHTMLRS=pnHTML;pnHTML=function(){let h=_pnHTMLRS();const A=typeof AS==='
 window.__dbg=Object.assign(window.__dbg||{},{rsCacciatori,rsOccupato,ascCaccia,ascSilenzio,pnHTML});
 
 </script>
-<script>if(typeof viaHTML!=='function'||typeof AR!=='function'||typeof IM!=='function'||typeof SZ!=='function'||typeof AS!=='function'||typeof yRaggio!=='function'||typeof DM!=='function'||typeof accendi!=='function'||typeof pnHTML!=='function'||typeof avFormazione!=='function'||typeof cmMerce!=='function'||typeof lgFolla!=='function'||typeof abAlbero!=='function'||typeof rsOccupato!=='function'||typeof FUS==='undefined'||typeof __dbg==='undefined')window.__showErr('Caricamento incompleto: '+[typeof __dbg,typeof FUS,typeof viaHTML].join(','));</script>
+<script>
+/* Il Sussurro di Pale: corte.js
+   La corte alla Crusader Kings e il consiglio dell'alba (strato gestionale, prima metà).
+   - La corte sono le persone che hai: adepti, mercenari, agenti. Ognuno ha un'ambizione (CO_AMB),
+     un'opinione di te (per gli adepti è la lealtà, per i mercenari il morale, per gli agenti un
+     valore nuovo), a volte un rivale o un amico nella corte, e a volte un segreto (CO_SEG) che non
+     conosci. L'ambizione soddisfatta alza l'opinione ogni alba, quella frustrata la abbassa.
+   - Chi ti stima poco complotta (CO_COMP): furto, tradimento, colpo di mano, assassinio (tuo o di
+     un rivale), diserzione. Il complotto cresce ogni alba, più in fretta se ha complici (gli amici
+     scontenti). Le spie (il miglior informatore o l'adepto più astuto) a volte lo scoprono: allora
+     decidi tu al consiglio. Se nessuno lo scopre, a cento succede.
+   - L'erede: scegli chi raccoglie quello che lasci (un adepto o un mercenario). Se alla morte è vivo
+     e ti stima ancora (opinione almeno CO_EREDE_OP), nella run nuova arriva con una parte delle tue
+     monete (di più se ha sangue nobile).
+   - Il consiglio dell'alba: a ogni alba, se c'è qualcosa da decidere, il gioco si ferma e ti mostra
+     i rapporti del giorno e fino a CO_MAXQ decisioni a carte. Ogni decisione ha anche una scelta
+     che lascia correre. Le fazioni (fazioni.js) usano lo stesso consiglio: aggiungono le loro
+     decisioni a CO().q e i loro gestori a CO_DEC.
+   Stato in G.corte da CO(). Scheda Corte nel covo (azioni cr*). L'erede in arrivo sta in META.erede. */
+
+const CO_AMB={ricchezza:['Ricchezza','vuole essere pagato bene: ogni tanto chiede un premio'],potere:['Potere','vuole contare: governare, guidare, avere un incarico'],
+ fede:['Fede','vuole che il culto cresca'],gloria:['Gloria','vuole battaglie da ricordare: boss abbattuti'],sicurezza:['Sicurezza','vuole pace: niente guerre e Caccia bassa'],
+ vendetta:['Vendetta','odia qualcuno della tua corte e lo vuole rovinato']};
+const CO_SEG={debiti:['Debiti di gioco','ruba piccole somme dalla cassa'],artiglio:['Spia dell’Artiglio','riferisce all’Impero: la Caccia sale ogni giorno'],
+ venduto:['Venduto a una fazione','passa notizie a chi ti è nemico'],culto:['Un culto proibito','prega un altro dio: la fede del covo cala'],
+ sangue:['Sangue nobile','discende da una casata: da erede porterebbe di più'],amante:['Un amore segreto','ama qualcuno della tua corte'],
+ doppio:['Doppiogiochista','fa il doppio gioco con l’Artiglio per te: la Caccia scende']};
+const CO_SEGK=Object.keys(CO_SEG).filter(k=>k!=='doppio');
+const CO_COMP={furto:['Furto','vuole svuotare la cassa e sparire'],tradimento:['Tradimento','vuole venderti alla Caccia'],colpo:['Colpo di mano','vuole prendersi quello che governa'],
+ assassinio:['Assassinio','vuole qualcuno morto'],diserzione:['Diserzione','vuole andarsene, e portarsi dietro altri']};
+const CO_SOGLIA=30,CO_P_COMP=.12,CO_SCOPRI=.15,CO_MAXQ=3,CO_EREDE_OP=40,CO_EREDE_QUOTA=.3,CO_PREMIO=30,CO_DONO=20;
+const CO_KN={ad:'Adepto',me:'Mercenario',ag:'Agente'};
+
+function CO(){if(!G)return null;if(!G.corte)G.corte={m:{},comp:[],erede:null,q:[],rap:[],cid:1,ultBoss:0,premio:{}};return G.corte}
+function coMembri(){const L=[];if(!G)return L;
+ if(typeof domAdVivi==='function'&&G.dom)for(const a of domAdVivi())L.push({id:a.id,k:'ad',ref:a,nome:a.nome});
+ for(const m of G.mercs||[])if(m.status!=='dead'&&m.status!=='gone')L.push({id:m.id,k:'me',ref:m,nome:mName(m)});
+ for(const a of G.agents||[])if(a.status==='ok')L.push({id:a.id,k:'ag',ref:a,nome:a.name});
+ return L}
+function coTrova(id){return id?coMembri().find(x=>x.id===id)||null:null}
+function coD(x){const C=CO();let d=C.m[x.id];if(d)return d;
+ d=C.m[x.id]={amb:pick(['ricchezza','potere','fede','gloria','sicurezza']),seg:R()<.35?pick(CO_SEGK):null,segN:0,riv:null,ami:null,op:55,dal:G.day};
+ if(d.seg==='venduto')d.fz=pick(['impero','gilda','cabal']);
+ const altri=coMembri().filter(y=>y.id!==x.id&&C.m[y.id]);
+ if(altri.length&&R()<.3){const y=pick(altri);d.riv=y.id;if(!C.m[y.id].riv)C.m[y.id].riv=x.id;if(R()<.5)d.amb='vendetta'}
+ else if(altri.length&&R()<.3){const y=pick(altri);d.ami=y.id;if(!C.m[y.id].ami)C.m[y.id].ami=x.id}
+ if(d.seg==='amante'){if(altri.length)d.amato=pick(altri).id;else d.seg=null}
+ return d}
+function coOp(x){return Math.round(x.k==='ad'?x.ref.leal:x.k==='me'?x.ref.morale:coD(x).op)}
+function coOpAdd(x,v){if(!x)return;if(x.k==='ad')x.ref.leal=clamp(x.ref.leal+v,0,100);else if(x.k==='me')x.ref.morale=clamp(x.ref.morale+v,0,100);else{const d=coD(x);d.op=clamp(d.op+v,0,100)}}
+function coSpia(){let s=0;for(const a of G.agents||[])if(a.status==='ok'&&a.role==='informatore')s=Math.max(s,a.ast||1);if(G.dom&&typeof domAdVivi==='function')for(const a of domAdVivi())s=Math.max(s,a.ast||0);return s}
+function coEredi(){return coMembri().filter(x=>x.k==='ad'||x.k==='me')}
+// toglie qualcuno dalla corte: se ne va, o muore
+function coVia(x,morto){if(!x)return;
+ if(x.k==='ad'){const a=x.ref;if(a.prop&&G.dom.p[a.prop]&&G.dom.p[a.prop].gov===a.id)G.dom.p[a.prop].gov=null;a.job='libero';a.prop=null;if(morto)a.morto=1;else a.via=1;for(const e of ents)if(e.adepto===a.id)e.dead=1}
+ else if(x.k==='me'){if(morto)killMerc(x.ref);else{x.ref.status='gone';despawnMerc(x.ref.id)}}
+ else x.ref.status=morto?'dead':'gone';
+ const C=CO();C.comp=C.comp.filter(c=>c.chi!==x.id&&c.ber!==x.id);if(C.erede===x.id){C.erede=null;C.ereP=1}}
+
+/* ---------- ogni alba ---------- */
+function coAlba(){const C=CO(),M=coMembri(),rap=[];if(!M.length)return rap;
+ for(const x of M)coD(x);
+ const guerra=typeof fzInGuerra==='function'&&fzInGuerra();
+ for(const x of M){const d=coD(x);let s=0;
+  if(d.amb==='ricchezza')s=G.day-(C.premio[x.id]||d.dal)<=5?1:-1;
+  if(d.amb==='potere')s=x.k==='ad'?(x.ref.job==='governa'||x.ref.job==='con te'?1:-2):x.k==='me'?(x.ref.status==='escort'||x.ref.status==='mission'?1:-1):(x.ref.loc!=null?1:-1);
+  if(d.amb==='fede')s=META.patron&&G.cult&&G.cult.f>=20?1:-1;
+  if(d.amb==='gloria')s=G.day-(C.ultBoss||0)<=4?1:-1;
+  if(d.amb==='sicurezza')s=(guerra||G.hunt>70)?-2:1;
+  if(d.amb==='vendetta')s=coTrova(d.riv)?-1:2;
+  if(d.ric&&G.day<d.ric)s=Math.max(s,0);
+  coOpAdd(x,s);
+  if(d.seg==='debiti'&&R()<.3){const n=Math.min(G.coins,ri(5,15));if(n>0){G.coins-=n;rap.push('Mancano '+n+' monete dalla cassa, e nessuno sa dire perché')}}
+  if(d.seg==='artiglio')addHunt(2);
+  if(d.seg==='doppio')addHunt(-3);
+  if(d.seg==='culto'&&(G.res.fede||0)>0)G.res.fede=Math.max(0,G.res.fede-2);
+  if(d.seg==='venduto'&&typeof fzRel==='function')fzRel(d.fz,1);
+  if(d.seg&&!d.segN&&R()<.04+.03*coSpia())C.q.push({k:'segreto',id:x.id})}
+ // liti tra rivali
+ for(const x of M){const d=coD(x);if(d.riv&&String(x.id)<String(d.riv)&&coTrova(d.riv)&&R()<.1)C.q.push({k:'lite',a:x.id,b:d.riv})}
+ // complotti nuovi
+ for(const x of M){const d=coD(x);if(C.comp.some(c=>c.chi===x.id)||(d.ric&&G.day<d.ric))continue;const op=coOp(x);
+  const p=(op<CO_SOGLIA?CO_P_COMP:0)+(d.amb==='vendetta'&&coTrova(d.riv)&&op<60?.05:0);
+  if(R()<p){let tipo='tradimento',ber=null;
+   if(d.amb==='vendetta'&&coTrova(d.riv)){tipo='assassinio';ber=d.riv}
+   else if(d.amb==='ricchezza'||d.seg==='debiti')tipo='furto';
+   else if(x.k==='ad'&&x.ref.job==='governa')tipo='colpo';
+   else if(d.amb==='sicurezza')tipo='diserzione';
+   else if(d.amb==='potere'&&R()<.5){tipo='assassinio';ber='tu'}
+   C.comp.push({id:'c'+(C.cid++),chi:x.id,tipo,ber,prog:0,scop:0})}}
+ // i complotti crescono, e a volte vengono scoperti
+ for(const c of C.comp.slice()){const x=coTrova(c.chi);if(!x){C.comp=C.comp.filter(q=>q!==c);continue}
+  const comp=M.filter(y=>y.id!==x.id&&coD(y).ami===x.id&&coOp(y)<40).length;c.prog=Math.min(100,c.prog+ri(14,26)+8*comp);
+  if(!c.scop&&R()<CO_SCOPRI+.05*coSpia()){c.scop=1;C.q.push({k:'complotto',c:c.id})}
+  else if(c.prog>=100&&(!c.scop||c.ign))coEsegui(c,rap)}
+ // premi, erede
+ for(const x of M){const d=coD(x);if(d.amb==='ricchezza'&&G.day-(C.premio[x.id]||d.dal)>5&&R()<.35&&!C.q.some(q=>q.k==='premio'&&q.id===x.id))C.q.push({k:'premio',id:x.id})}
+ if(!C.erede&&!C.ereChiesto&&G.day>=3&&coEredi().length){C.ereChiesto=1;C.q.push({k:'erede'})}
+ if(C.ereP){C.ereP=0;if(coEredi().length)C.q.push({k:'erede',morto:1})}
+ return rap}
+function coEsegui(c,rap){const C=CO(),x=coTrova(c.chi);C.comp=C.comp.filter(q=>q!==c);if(!x)return;const n=x.nome;
+ if(c.tipo==='furto'){const s=Math.min(400,Math.floor(G.coins*.3));G.coins-=s;coVia(x);rap.push('Di '+n+' non c’è più traccia, e nemmeno di '+s+' monete della cassa')}
+ if(c.tipo==='tradimento'){addHunt(35);const fz=coD(x).fz||'impero';coVia(x);rap.push(n+' ti ha venduto: la Caccia sa dove cercarti');if(typeof fzTradimento==='function')fzTradimento(fz)}
+ if(c.tipo==='colpo'){const a=x.k==='ad'?x.ref:null,o=a&&a.prop&&G.dom.p[a.prop];
+  if(o){o.st='persa';o.gov=null;o.cassa={};o.ribelle=a.nome;o.ribG=a.g;a.via=1;a.job='libero';a.prop=null;rap.push(n+' si è preso '+domNome(o))}
+  else{const f=coMembri().filter(y=>y.id!==x.id&&coD(y).ami===x.id);coVia(x);f.forEach(y=>coVia(y));rap.push(n+' ha lasciato la corte'+(f.length?' insieme a '+f.map(y=>y.nome).join(', '):''))}}
+ if(c.tipo==='assassinio'){if(c.ber==='tu'){C.sic={chi:n,g:G.day};coVia(x);rap.push('Di '+n+' non c’è più traccia. Hai un brutto presentimento')}
+  else{const y=coTrova(c.ber);if(y){coVia(y,true);rap.push('Hanno trovato il corpo di '+y.nome+'. Nessuno ha visto niente')}}}
+ if(c.tipo==='diserzione'){const f=coMembri().filter(y=>y.id!==x.id&&(coD(y).ami===x.id||coD(x).ami===y.id)&&coOp(y)<50);coVia(x);f.forEach(y=>coVia(y));
+  rap.push(n+' ha lasciato la tua corte'+(f.length?', e con ' +n+' anche '+f.map(y=>y.nome).join(', '):''))}}
+
+/* ---------- le decisioni del consiglio ---------- */
+// ogni gestore riceve la decisione e restituisce {t:titolo, x:testo, s:[[etichetta, conseguenza, funzione, disabilitata]]}, o null se non vale più
+const CO_DEC={
+ complotto(q){const C=CO(),c=C.comp.find(z=>z.id===q.c);if(!c)return null;const x=coTrova(c.chi);if(!x)return null;const d=coD(x),b=c.ber==='tu'?'te':c.ber?(coTrova(c.ber)||{nome:'qualcuno'}).nome:'';
+  const s=[['Arresta',x.nome+' lascia la corte. I suoi amici ti stimeranno meno.',()=>{const am=coMembri().filter(y=>coD(y).ami===x.id);coVia(x);am.forEach(y=>coOpAdd(y,-10));coMembri().forEach(y=>coOpAdd(y,2))}],
+   ['Perdona','La sua opinione di te sale molto. Potrebbe riprovarci.',()=>{coOpAdd(x,25);C.comp=C.comp.filter(z=>z!==c)}],
+   ['Giustizia','Muore. Tutti ti temono, nessuno ti ama di più.',()=>{coVia(x,true);coMembri().forEach(y=>coOpAdd(y,-6));if(typeof ascFama==='function')ascFama(3)}]];
+  if(d.segN&&d.seg)s.push(['Ricatta','Conosci il suo segreto: per dieci giorni non complotta.',()=>{d.ric=G.day+10;C.comp=C.comp.filter(z=>z!==c);coOpAdd(x,-10)}]);
+  s.push(['Lascia correre','Fai finta di niente. Succederà.',()=>{c.ign=1}]);
+  return{t:'Un complotto',x:'Le tue spie hanno scoperto che <b>'+x.nome+'</b> ('+CO_KN[x.k].toLowerCase()+') '+CO_COMP[c.tipo][1]+(b?': <b>'+b+'</b>':'')+'. È a buon punto ('+c.prog+'%).',s}},
+ segreto(q){const x=coTrova(q.id);if(!x)return null;const d=coD(x);if(!d.seg||d.segN)return null;const S=CO_SEG[d.seg];
+  const s=[['Tienilo per te','Ora lo sai: potrai usarlo.',()=>{d.segN=1}],['Rendilo pubblico',x.nome+' ti stimerà molto meno, gli altri un po’ di più.',()=>{d.segN=1;coOpAdd(x,-20);coMembri().forEach(y=>{if(y.id!==x.id)coOpAdd(y,2)})}]];
+  if(d.seg==='debiti')s.unshift(['Paga i suoi debiti ('+40+' monete)','Il segreto sparisce, e te ne sarà riconoscente.',()=>{G.coins-=40;d.seg=null;coOpAdd(x,15)},G.coins<40]);
+  if(d.seg==='artiglio')s.unshift(['Fanne un doppiogiochista','Da oggi la Caccia scende invece di salire. Se se ne accorgono, muore.',()=>{d.segN=1;d.seg='doppio'}]);
+  if(d.seg==='culto')s.unshift(['Allontana',x.nome+' lascia la corte.',()=>{coVia(x)}]);
+  if(d.seg==='venduto')s.unshift(['Dagli notizie false','La Caccia scende di 20, ma chi lo pagava se ne accorgerà.',()=>{d.segN=1;d.seg=null;addHunt(-20);if(typeof fzRel==='function')fzRel(d.fz,-10)}]);
+  if(d.seg==='amante'){const y=coTrova(d.amato);if(y)s.unshift(['Benedici l’unione','Entrambi ti stimano di più, e diventano amici.',()=>{d.segN=1;d.seg=null;d.ami=y.id;coD(y).ami=x.id;coOpAdd(x,10);coOpAdd(y,10)}])}
+  if(d.seg==='sangue')s.unshift(['Bene a sapersi','Come erede porterebbe metà delle tue monete invece di un terzo.',()=>{d.segN=1}]);
+  return{t:'Un segreto',x:'Le tue spie scoprono un segreto di <b>'+x.nome+'</b>: '+S[0].toLowerCase()+'. '+S[1].charAt(0).toUpperCase()+S[1].slice(1)+'.',s}},
+ lite(q){const a=coTrova(q.a),b=coTrova(q.b);if(!a||!b)return null;
+  return{t:'Una lite',x:'<b>'+a.nome+'</b> e <b>'+b.nome+'</b> litigano davanti a tutti. Vecchi rancori. Vogliono che tu decida chi ha ragione.',
+   s:[['Dai ragione a '+a.nome,a.nome+' ti stima di più, '+b.nome+' molto meno.',()=>{coOpAdd(a,8);coOpAdd(b,-12)}],['Dai ragione a '+b.nome,b.nome+' ti stima di più, '+a.nome+' molto meno.',()=>{coOpAdd(b,8);coOpAdd(a,-12)}],
+    ['Non ti immischi','Entrambi ti stimano un po’ meno.',()=>{coOpAdd(a,-4);coOpAdd(b,-4)}]]}},
+ premio(q){const x=coTrova(q.id);if(!x)return null;const C=CO();
+  return{t:'Una richiesta',x:'<b>'+x.nome+'</b> chiede un premio per i suoi servigi: '+CO_PREMIO+' monete. Ha l’ambizione della ricchezza.',
+   s:[['Paga','Ti stima di più, e per qualche giorno non chiede altro.',()=>{G.coins-=CO_PREMIO;coOpAdd(x,12);C.premio[x.id]=G.day},G.coins<CO_PREMIO],['Rifiuta','Ti stima meno.',()=>{coOpAdd(x,-12);C.premio[x.id]=G.day-3}]]}},
+ erede(q){const C=CO();if(C.erede&&coTrova(C.erede))return null;const L=coEredi().sort((a,b)=>coOp(b)-coOp(a)).slice(0,3);if(!L.length)return null;
+  return{t:q.morto?'Serve un nuovo erede':'L’erede',x:(q.morto?'Il tuo erede non c’è più. ':'')+'Chi raccoglierà quello che lasci quando Hood verrà a prenderti? L’erede arriva nella prossima vita con una parte delle tue monete, se ti stima ancora.',
+   s:L.map(x=>['Nomina '+x.nome,CO_KN[x.k]+', opinione '+coOp(x)+'. Chi vuole potere se la prenderà un po’.',()=>{C.erede=x.id;coOpAdd(x,10);coMembri().forEach(y=>{if(y.id!==x.id&&coD(y).amb==='potere')coOpAdd(y,-5)})}]).concat([['Più avanti','Puoi sceglierlo dalla scheda Corte del covo.',()=>{}]])}}};
+
+/* ---------- il consiglio ---------- */
+document.body.insertAdjacentHTML('beforeend','<div class="modal" id="consiglio"><div class="mwrap"><div class="mtabs"><b id="csT" style="padding:10px 4px;font-size:19px"></b></div><div class="mbody" id="csbody"></div></div></div>');
+function coApri(){const C=CO();Z.csN=0;state='consiglio';$('consiglio').style.display='flex';sfx('lvl');coMostra()}
+function coChiudi(){const C=CO();$('consiglio').style.display='none';if(state==='consiglio')state='play';C.rap=[];renderButtons();saveRun()}
+function coMostra(){const C=CO();let d=null;while(C.q.length&&Z.csN<CO_MAXQ){d=CO_DEC[C.q[0].k]?CO_DEC[C.q[0].k](C.q[0]):null;if(d)break;C.q.shift()}
+ $('csT').textContent='Consiglio dell’alba · giorno '+G.day;let h='';
+ if(C.rap.length)h+='<div class="cb"><b>Rapporti</b>'+C.rap.slice(0,8).map(t=>'<div style="font-size:13px;color:#c8c0d0;margin-top:3px">· '+t+'.</div>').join('')+'</div>';
+ if(d&&Z.csN<CO_MAXQ){h+='<div class="card" style="--wc:#f0d890;cursor:default;margin-top:8px"><b>'+d.t+'</b><small>decisione '+(Z.csN+1)+' di '+Math.min(CO_MAXQ,Z.csN+C.q.length)+'</small><span style="margin-top:6px">'+d.x+'</span>'+
+  d.s.map((c,i)=>'<button class="btn" data-cs="'+i+'"'+(c[3]?' disabled':'')+' style="display:block;width:100%;text-align:left;margin-top:8px;padding:8px 10px"><b style="font-size:14px;display:block">'+c[0]+'</b><small style="margin:0;color:#b8acc8;font:13px Pixelify Sans,sans-serif;text-transform:none;letter-spacing:0">'+c[1]+'</small></button>').join('')+'</div>';Z.csD=d}
+ else{Z.csD=null;h+='<p class="hint" style="margin-top:10px">'+(C.q.length?'Il resto può aspettare domani.':'Non c’è altro da decidere.')+'</p><button class="btn" data-cs="fine">Torna al viaggio</button>'}
+ $('csbody').innerHTML=h}
+$('csbody').addEventListener('click',ev=>{const t=ev.target.closest('[data-cs]');if(!t||t.disabled)return;const C=CO();
+ if(t.dataset.cs==='fine'){coChiudi();return}const d=Z.csD;if(!d)return;const c=d.s[+t.dataset.cs];if(!c||c[3])return;C.q.shift();Z.csN++;try{c[2]()}catch(e){console.error(e)}coMostra()});
+
+/* ---------- agganci ---------- */
+const _dailyTickCO=dailyTick;dailyTick=function(){const r=_dailyTickCO.apply(this,arguments);if(!G||(window.SIM&&SIM.attivo)||(typeof ascSim==='function'&&ascSim()))return r;
+ try{const C=CO(),rap=coAlba();C.rap=C.rap.concat(rap);if(rap.length)logR(rap.join('. ')+'.','#d8b0ff');Z.csOra=1}catch(e){console.error(e)}return r};
+const _updateCO=update;update=function(dt){_updateCO(dt);if(!G||!P||state!=='play')return;const C=G.corte;
+ // window.CS_NO: i test che non riguardano la corte non vogliono il consiglio che si apre da solo all'alba
+ if(Z.csOra&&C&&!DQ.length&&!G.picks&&!(G.fq&&G.fq.length)&&!window.CS_NO){Z.csOra=0;if(C.q.length)coApri();else C.rap=[]}
+ if(C&&C.sic&&isNight()&&!G.dg&&!bossAlive()){const s=C.sic;C.sic=null;banner('Sicari nella notte','Li manda '+s.chi);sfx('rumble');
+  for(const t of['sicario','assassino','assassino']){const q=near(P.x+rnd(-160,160),P.y+rnd(-160,160),40);spawnE(t,q[0],q[1],{aggro:1,noPort:1})}}
+ if(META&&META.erede&&!G.flags.erede)coErede()};
+const _killCO=kill;kill=function(e,src){const b0=e&&e.isBoss&&!e.dead;const r=_killCO.apply(this,arguments);if(b0&&G&&G.corte)G.corte.ultBoss=G.day;return r};
+// alla morte l'erede raccoglie una parte; nella run nuova arriva
+const _metaDeathCO=metaDeath;metaDeath=function(win){try{const C=G&&G.corte,x=C&&coTrova(C.erede);
+  if(x&&coOp(x)>=CO_EREDE_OP){const d=coD(x),q=d.seg==='sangue'?.5:CO_EREDE_QUOTA,E={k:x.k,nome:x.nome,monete:Math.round(Math.max(0,G.coins)*q)};
+   if(x.k==='ad')Object.assign(E,{g:x.ref.g,tr:x.ref.tr,fede:x.ref.fede,guerra:x.ref.guerra,ast:x.ref.ast});else E.m=Object.assign({},x.ref);
+   if(META){META.erede=E;G.flags.erede=1}}}catch(e){console.error(e)}  // la run che finisce non lo riceve: arriva nella prossima
+ const r=_metaDeathCO.apply(this,arguments);try{saveMeta()}catch(e){}return r};
+function coErede(){const E=META.erede;META.erede=null;G.flags.erede=1;saveMeta();if(!E)return;
+ if(E.k==='ad'&&typeof DM==='function'){const D=DM();D.ad.push({id:'ad'+(D.aid++),nome:E.nome,g:E.g,tr:E.tr,fede:E.fede,guerra:E.guerra,ast:E.ast,leal:75,job:'libero',prop:null,ric:null,fer:0})}
+ else if(E.m){const m=Object.assign({},E.m,{id:'m'+(G.mid++),status:'covo',morale:80,inj:0});G.mercs.push(m)}
+ if(E.monete>0)gain('monete',E.monete);
+ banner('Il tuo erede',E.nome+' raccoglie quello che hai lasciato');logR(E.nome+', il tuo erede, ti raggiunge'+(E.monete?' con '+E.monete+' monete':'')+'.','#f0d890')}
+
+/* ---------- scheda Corte nel covo ---------- */
+(function(){const tabs=document.querySelector('#covo .mtabs');if(!tabs||tabs.querySelector('[data-ct="corte"]'))return;const b0=document.createElement('button');b0.dataset.ct='corte';b0.textContent='Corte';
+ tabs.insertBefore(b0,tabs.querySelector('[data-ct="rapporti"]'));b0.addEventListener('click',()=>{cTab='corte';$('cmsg').textContent='';renderCovo()})})();
+function coHTML(){const C=CO(),M=coMembri();let h='<p class="hint">La tua corte: adepti, mercenari e agenti. Ognuno vuole qualcosa (ambizione): se lo ottiene ti stima di più, se no di meno. Chi ti stima poco complotta. Le tue spie (gli informatori e gli adepti astuti, livello '+coSpia()+') a volte scoprono segreti e complotti: allora decidi al consiglio dell’alba.</p>';
+ if(!M.length)return h+'<p class="hint">Nessuno, per ora. Recluta mercenari e agenti al covo; da Mago arrivano gli adepti.</p>';
+ const er=coTrova(C.erede);h+='<div class="cb"><b>Erede</b>'+(er?er.nome+' (opinione '+coOp(er)+'): se alla tua morte ti stima almeno '+CO_EREDE_OP+', arriva nella vita dopo con '+Math.round((coD(er).seg==='sangue'&&coD(er).segN?.5:CO_EREDE_QUOTA)*100)+'% delle tue monete.':'Nessuno. Nominalo qui sotto.')+'</div>';
+ const sc=C.comp.filter(c=>c.scop&&coTrova(c.chi));if(sc.length)h+='<div class="cb" style="border-color:#ff8080"><b style="color:#ff8080">Complotti scoperti</b>'+sc.map(c=>coTrova(c.chi).nome+': '+CO_COMP[c.tipo][0].toLowerCase()+' ('+c.prog+'%)'+(c.ign?', lo lasci correre':'')).join('<br>')+'</div>';
+ h+=M.map(x=>{const d=coD(x),op=coOp(x),riv=coTrova(d.riv),ami=coTrova(d.ami),gov=G.dom&&x.k==='ad'&&x.ref.job==='governa';
+  return'<div class="row"><div class="t"><b>'+x.nome+'</b>'+(C.erede===x.id?' <small style="color:#f0d890">erede</small>':'')+' <small>'+CO_KN[x.k]+' · ambizione: '+CO_AMB[d.amb][0].toLowerCase()+' ('+CO_AMB[d.amb][1]+')</small>'+
+   '<small>Opinione di te '+op+(op<CO_SOGLIA?' <span style="color:#ff8080">· malcontento</span>':'')+(riv?' · rivale di '+riv.nome:'')+(ami?' · amico di '+ami.nome:'')+(d.segN&&d.seg?' · <span style="color:#d8b0ff">segreto: '+CO_SEG[d.seg][0].toLowerCase()+'</span>':'')+'</small>'+bar(op/100,op<CO_SOGLIA?'#e06060':op<60?'#c8b070':'#8ad06a')+'</div>'+
+   '<button class="btn" data-a="crDono" data-x="'+x.id+'"'+(G.coins<CO_DONO?' disabled':'')+'>Dono ('+CO_DONO+')</button>'+
+   '<button class="btn" data-a="crIndaga" data-x="'+x.id+'"'+((G.res.segreti||0)<2||d.segN?' disabled':'')+'>Indaga (2 segreti)</button>'+
+   ((x.k==='ad'||x.k==='me')&&C.erede!==x.id?'<button class="btn" data-a="crErede" data-x="'+x.id+'">Nomina erede</button>':'')+'</div>'}).join('');
+ return h}
+const _renderCovoCO=renderCovo;renderCovo=function(){_renderCovoCO();if(cTab!=='corte'||!G)return;$('cbody').innerHTML=coHTML()};
+const _covoActionCO=covoAction;covoAction=function(t){const d=t.dataset,a=d.a;if(!a||a.slice(0,2)!=='cr')return _covoActionCO(t);const C=CO(),x=coTrova(d.x);let msg='';if(!x)return;
+ if(a==='crDono'&&G.coins>=CO_DONO){G.coins-=CO_DONO;const k=coD(x).amb==='ricchezza'?12:7;coOpAdd(x,k);if(coD(x).amb==='ricchezza')C.premio[x.id]=G.day;msg=x.nome+' accetta il dono.'}
+ if(a==='crIndaga'&&(G.res.segreti||0)>=2){G.res.segreti-=2;const dd=coD(x);if(dd.seg){dd.segN=1;msg='Le tue spie scoprono un segreto di '+x.nome+': '+CO_SEG[dd.seg][0].toLowerCase()+'.'}else{dd.segN=1;msg='Su '+x.nome+' non trovano niente. Per quanto ne sai, non nasconde nulla.'}
+  const cp=C.comp.find(c=>c.chi===x.id&&!c.scop);if(cp){cp.scop=1;C.q.push({k:'complotto',c:cp.id});msg+=' E c’è di più: sta complottando. Ne parlerete al consiglio.'}}
+ if(a==='crErede'){C.erede=x.id;coOpAdd(x,10);msg=x.nome+' sarà il tuo erede.'}
+ $('cmsg').textContent=msg;renderCovo()};
+
+window.__dbg=Object.assign(window.__dbg||{},{CO,coMembri,coAlba,coApri,coMostra,coOp,coOpAdd,coD,coTrova,coEsegui,coErede,CO_DEC});
+
+</script>
+<script>
+/* Il Sussurro di Pale: fazioni.js
+   Le fazioni Malazan e il mondo che si muove (strato gestionale, seconda metà, alla Mount & Blade).
+   - Sei fazioni (FZ): l'Impero Malazan, il Consiglio di Darujhistan, i Rhivi, i Moranth con le terre,
+     il T'orrud Cabal e la Gilda degli assassini senza terre (agiscono di notte, con squadre).
+     Ognuna ha un'opinione di te (rel, da -100 a 100), uno stato verso di te (pace, guerra, alleanza)
+     e verso le altre (FZ_INIZIO: l'Impero è in guerra con i Rhivi, alleato dei Moranth, in tensione
+     con Darujhistan). Le relazioni tornano piano verso il loro valore di partenza.
+   - Territori: villaggi, miniere e torri hanno un padrone (FZ_BIOMA per la terra in cui stanno) e un
+     presidio. Se possiedi la signoria di un villaggio o la fortezza di una torre, il padrone sei tu.
+   - Eserciti: ogni alba una fazione in guerra può mettere in marcia un esercito, verso le terre del
+     nemico, verso le tue proprietà o verso di te. Marciano davvero sulla mappa del mondo; quando sei
+     vicino diventano soldati veri: in pace ti ignorano (puoi parlare con chi li guida, unirti o
+     attaccarli), in guerra ti cercano. All'arrivo assediano: all'alba si decide chi tiene la terra.
+     Se assediano una tua proprietà parte la minaccia del dominio (difendila entro due giorni).
+   - Carovane: tra i villaggi in pace viaggiano carovane con due guardie. Puoi commerciare, chiedere
+     un pedaggio se hai una signoria o una fortezza, o assaltarle. Se arrivano in una tua signoria
+     lasciano dazi in cassa.
+   - Pattuglie: nelle terre di una fazione parte dei nemici erranti sono suoi soldati, neutrali in pace
+     e alleanza, nemici in guerra. Uccidere i soldati di una fazione la fa arrabbiare.
+   - Al consiglio dell'alba (corte.js) le fazioni dichiarano guerra, chiedono tributi, propongono pace e
+     alleanze. In guerra con l'Impero la Caccia sale ogni giorno. Negozi chiusi a chi è in guerra con la
+     terra, sconto agli alleati.
+   Stato in G.fz da FZS(). Scheda Fazioni nel covo (azioni fz*). Mappa: anelli colorati, eserciti, carovane. */
+
+const FZ={
+ impero:{n:'Impero Malazan',art:'l’Impero',col:'#e05050',u:{soldato:3,balestriere:2,cecchino:1},rel:-30,terra:1},
+ darujhistan:{n:'Consiglio di Darujhistan',art:'Darujhistan',col:'#f0c850',u:{guardia:4},rel:0,terra:1},
+ rhivi:{n:'Rhivi',art:'i Rhivi',col:'#80d870',u:{seti:2,arciere:2,spirito:2},rel:10,terra:1},
+ moranth:{n:'Moranth',art:'i Moranth',col:'#40c0b0',u:{moranth:3,soldato:1},rel:-15,terra:1},
+ cabal:{n:'T’orrud Cabal',art:'il Cabal',col:'#c090ff',u:{cabalista:3},rel:10,terra:0},
+ gilda:{n:'Gilda degli assassini',art:'la Gilda',col:'#b0b0b8',u:{assassino:4},rel:0,terra:0}};
+const FZK=Object.keys(FZ);
+const FZ_BIOMA={0:'impero',1:'rhivi',2:'darujhistan',3:'darujhistan',4:'darujhistan',5:'moranth',6:'darujhistan',7:'rhivi',8:'moranth'};
+const FZ_TIPO={soldato:'impero',balestriere:'impero',cecchino:'impero',moranth:'moranth',guardia:'darujhistan',assassino:'gilda',cabalista:'cabal',seti:'rhivi'};
+const FZ_INIZIO={'impero|rhivi':'guerra','impero|moranth':'alleanza','darujhistan|rhivi':'pace','cabal|gilda':'tensione','darujhistan|impero':'tensione'};
+const FZ_GUERRA=-60,FZ_PACE=-30,FZ_ALLEANZA=60,FZ_VEL=7,FZ_VEDI=520,FZ_SPARISCI=780,FZ_MAX_ARM=4,FZ_MAX_CAR=3,FZ_DONO=50,FZ_PATTUGLIE=.22;
+const FZ_ST={pace:'in pace',guerra:'in guerra',alleanza:'alleata'};
+
+function FZS(){if(!G||!WD)return null;if(!G.fz){const z={r:{},ff:{},t:{},arm:[],car:[],aid:1};
+  for(const f of FZK)z.r[f]={rel:FZ[f].rel,st:'pace'};
+  for(const a of FZK)for(const b2 of FZK)if(a<b2)z.ff[a+'|'+b2]=FZ_INIZIO[a+'|'+b2]||'pace';
+  G.fz=z}
+ const z=G.fz;for(const p of WD.pois)if(fzTerritorio(p)&&!z.t[p.id])z.t[p.id]={fz:FZ_BIOMA[p.biome]||'darujhistan',pres:ri(40,70)};return z}
+function fzTerritorio(p){return p&&(p.type==='villaggio'||p.type==='miniera'||p.type==='torre')&&!p.city}
+function fzFF(a,b2){if(a===b2)return'alleanza';const z=FZS();return z.ff[a<b2?a+'|'+b2:b2+'|'+a]||'pace'}
+function fzSetFF(a,b2,v){FZS().ff[a<b2?a+'|'+b2:b2+'|'+a]=v}
+function fzNemici(f){return FZK.filter(g=>g!==f&&fzFF(f,g)==='guerra')}
+function fzRel(f,v){const z=FZS();if(!z||!z.r[f])return;z.r[f].rel=clamp(z.r[f].rel+v,-100,100)}
+function fzSt(f){const z=FZS();return z&&z.r[f]?z.r[f].st:'pace'}
+function fzInGuerra(){const z=FZS();return!!z&&FZK.some(f=>z.r[f].st==='guerra')}
+// chi tiene un luogo: tu, se ci hai la signoria o la fortezza
+function fzPadrone(p){const z=FZS();if(!z||!fzTerritorio(p))return null;if(typeof domDi==='function'&&domDi(p).some(o=>(o.t==='villaggio'||o.t==='fortezza')&&o.st==='ok'))return'tu';return z.t[p.id]?z.t[p.id].fz:null}
+function fzTerraDi(x,y){const z=FZS();if(!z)return null;let best=null,bd=28*T;for(const p of WD.pois){if(!fzTerritorio(p))continue;const q=Math.hypot(tc(p.x)-x,tc(p.y)-y);if(q<bd){bd=q;best=p}}return best?fzPadrone(best):null}
+function fzNome(f){return f==='tu'?'te':FZ[f]?FZ[f].n:'nessuno'}
+
+/* ---------- eserciti ---------- */
+function fzMiePoi(){if(typeof domMie!=='function')return[];return domMie().filter(o=>o.st==='ok').map(o=>WD.pois[o.poi]).filter(p=>p&&fzTerritorio(p))}
+function fzArmata(f,forzaTu){const z=FZS();if(!FZ[f].terra||z.arm.length>=FZ_MAX_ARM+(forzaTu?1:0))return null;
+ const mie=Object.keys(z.t).map(Number).filter(id=>z.t[id].fz===f&&fzPadrone(WD.pois[id])===f);if(!mie.length)return null;
+ const da=WD.pois[pick(mie)];let tg=null;const guerraTu=fzSt(f)==='guerra'||forzaTu;
+ if(guerraTu&&(forzaTu||R()<.6))tg={tu:1};
+ else if(guerraTu&&fzMiePoi().length)tg={poi:pick(fzMiePoi()).id};
+ else{const nem=fzNemici(f),c=Object.keys(z.t).map(Number).filter(id=>nem.includes(fzPadrone(WD.pois[id])));
+  if(c.length){c.sort((a,b2)=>Math.hypot(WD.pois[a].x-da.x,WD.pois[a].y-da.y)-Math.hypot(WD.pois[b2].x-da.x,WD.pois[b2].y-da.y));tg={poi:c[Math.floor(R()*Math.min(3,c.length))]}}}
+ if(!tg)return null;const q=near(tc(da.x),tc(da.y)+30,30);
+ const a={id:z.aid++,fz:f,x:q[0],y:q[1],tg,forza:Math.min(12,ri(4,7)+Math.floor(G.day/4)),st:'marcia',dal:G.day};z.arm.push(a);return a}
+function fzMeta(a){if(a.tg.tu)return G.dg?null:[P.x,P.y];const p=WD.pois[a.tg.poi];return[tc(p.x),tc(p.y)]}
+function fzOstile(f){return fzSt(f)==='guerra'}
+function fzUnita(a){return ents.filter(e=>e.arm===a.id&&!e.dead)}
+function fzMaterializza(a){const n=Math.min(a.forza,8),ost=fzOstile(a.fz)||a.attaccato;a.mat=1;a.fuori=a.forza-n;a.spawn=n;
+ for(let i=0;i<n;i++){const q=near(a.x+rnd(-40,40),a.y+rnd(-30,30),30),t=wpick(FZ[a.fz].u),e=spawnE(t,q[0],q[1],ost?{aggro:1,noPort:1,noDif:1}:{noPort:1,noDif:1,noElite:1});
+  e.arm=a.id;e.fz=a.fz;e.ox=Math.cos(i*1.3)*(14+i*4);e.oy=Math.sin(i*1.3)*(10+i*3);if(!ost){e.team='n';e.aggro=0}else{e.team='e';e.aggro=1}}
+ const pal=P_SOLD(FZ[a.fz].col,'#3a3a44');npcs.push({id:'arm'+a.id,arm:a.id,name:FZ[a.fz].n+' in marcia',x:a.x,y:a.y-8,spr:'sold',pal,talk:()=>fzParlaArmata(a)})}
+function fzRitira(a){const u=fzUnita(a);a.forza=u.length+(a.fuori||0);for(const e of u)e.dead=1;a.mat=0;npcs=npcs.filter(n=>n.arm!==a.id)}
+function fzDistruggi(a,chi){const z=FZS();z.arm=z.arm.filter(x=>x!==a);npcs=npcs.filter(n=>n.arm!==a.id);
+ if(chi==='tu'){fzRel(a.fz,-15);for(const g of fzNemici(a.fz))fzRel(g,10);if(typeof ascFama==='function')ascFama(4);banner('Esercito distrutto',FZ[a.fz].n+' ricorderà');logR('Hai distrutto un esercito '+(a.fz==='impero'?'dell’Impero':'di '+FZ[a.fz].n)+'.','#f0d890')}}
+function fzParlaArmata(a){const f=a.fz,F=FZ[f],m=a.tg.tu?'te':fzNome(fzPadrone(WD.pois[a.tg.poi]))+', a '+(WD.pois[a.tg.poi].name||domPoiNome(WD.pois[a.tg.poi]));
+ if(fzOstile(f)){say([[F.n,'Niente parole. Sei in guerra con '+F.art+'.']]);return}
+ const ch=[['Chiedi dove marciano',()=>say([[F.n,'Marciamo contro '+m+'. Siamo in '+a.forza+'.']])]];
+ if(!a.tg.tu){const nem=fzPadrone(WD.pois[a.tg.poi]);if(nem&&nem!=='tu')ch.push(['Offri il tuo aiuto',()=>{fzRel(f,10);fzRel(nem,-15);a.forza+=2;say([[F.n,'Un mago dalla nostra parte. '+F.art.charAt(0).toUpperCase()+F.art.slice(1)+' se ne ricorderà.']])}])}
+ ch.push(['Attaccali',()=>{a.attaccato=1;fzRel(f,-30);for(const e of fzUnita(a)){e.team='e';e.aggro=1}say([[F.n,'Allora sei un nemico.']])}]);
+ ch.push(['Lasciali passare',()=>{}]);
+ say([[F.n,'Un esercito '+(f==='impero'?'dell’Impero':'di '+F.n)+(FZ_ST[fzSt(f)]==='alleata'?', vostri alleati':'')+'. Chi lo guida ti squadra.'],{who:F.n,text:'Cosa vuoi?',ch}])}
+function fzMuovi(dt){const z=FZS();if(!z)return;
+ for(const a of z.arm.slice()){const m=fzMeta(a);const d=Math.hypot(a.x-P.x,a.y-P.y);
+  const combatte=a.mat&&fzUnita(a).some(e=>e.team==='e'&&e.aggro&&dist(e,P)<300);
+  if(m&&a.st==='marcia'&&!combatte){const dx=m[0]-a.x,dy=m[1]-a.y,l=Math.hypot(dx,dy);
+   if(l<(a.tg.tu?60:40)){if(!a.tg.tu)a.st='assedio'}else{a.x+=dx/l*FZ_VEL*dt;a.y+=dy/l*FZ_VEL*dt}}
+  if(!G.dg&&!a.mat&&d<FZ_VEDI)fzMaterializza(a);
+  else if(a.mat&&(d>FZ_SPARISCI||G.dg))fzRitira(a);
+  if(a.mat){const n=npcs.find(x=>x.arm===a.id);if(n){n.x=a.x;n.y=a.y-8}
+   if(!fzUnita(a).length){if(a.fuori>0){a.forza=a.fuori;a.fuori=0;a.mat=0;npcs=npcs.filter(n=>n.arm!==a.id)}else{fzDistruggi(a,'tu');continue}}
+   else if(!npcs.some(n=>n.arm===a.id)){const pal=P_SOLD(FZ[a.fz].col,'#3a3a44');npcs.push({id:'arm'+a.id,arm:a.id,name:FZ[a.fz].n+' in marcia',x:a.x,y:a.y-8,spr:'sold',pal,talk:()=>fzParlaArmata(a)})}}}}
+// i soldati neutrali marciano in formazione dietro l'insegna
+const _updEntFZ=updEnt;updEnt=function(e,dt){if(e.team==='n'&&(e.arm||e.car)){const z=G.fz;let tx,ty;
+  if(e.arm){const a=z&&z.arm.find(x=>x.id===e.arm);if(!a){e.dead=1;return}tx=a.x+e.ox;ty=a.y+e.oy}else{const c=z&&z.car.find(x=>x.id===e.car);if(!c){e.dead=1;return}tx=c.x+e.ox;ty=c.y+e.oy}
+  const dx=tx-e.x,dy=ty-e.y,l=Math.hypot(dx,dy);e.anim+=dt;if(l>4){const s=Math.min(l,(e.spd||40)*1.1*dt);moveE(e,dx/l*s,dy/l*s);e.mv=1;e.face=dx<0?-1:1;if(l>140){e.x=tx;e.y=ty}}else e.mv=0;return}
+ return _updEntFZ(e,dt)};
+
+/* ---------- carovane ---------- */
+function fzCarovana(){const z=FZS();if(z.car.length>=FZ_MAX_CAR)return null;const V=WD.pois.filter(p=>p.type==='villaggio');if(V.length<2)return null;
+ const a=pick(V),fa=fzPadrone(a),b2=pick(V.filter(p=>p!==a&&(fzPadrone(p)==='tu'||fa==='tu'||fzFF(fa,fzPadrone(p))!=='guerra')));if(!b2)return null;
+ const q=near(tc(a.x),tc(a.y)+30,30),c={id:z.aid++,da:a.id,a:b2.id,fz:fa==='tu'?(FZ_BIOMA[a.biome]||'darujhistan'):fa,x:q[0],y:q[1],val:ri(40,110)};z.car.push(c);return c}
+function fzCarMat(c){c.mat=1;for(let i=0;i<2;i++){const q=near(c.x+rnd(-20,20),c.y+rnd(-20,20),20),e=spawnE('guardia',q[0],q[1],{noPort:1,noDif:1,noElite:1});e.car=c.id;e.team=c.assalto?'e':'n';e.aggro=c.assalto?1:0;e.ox=i?-16:16;e.oy=8}
+ npcs.push({id:'car'+c.id,car:c.id,name:'Carovana per '+WD.pois[c.a].name,x:c.x,y:c.y,spr:'merc',pal:P_MERC('#8a6a3a'),talk:()=>fzParlaCar(c)})}
+function fzCarVia(c){for(const e of ents)if(e.car===c.id)e.dead=1;npcs=npcs.filter(n=>n.car!==c.id);c.mat=0}
+function fzParlaCar(c){const z=FZS(),F=FZ[c.fz],signore=typeof domMie==='function'&&domMie().some(o=>(o.t==='villaggio'||o.t==='fortezza')&&o.st==='ok');
+ if(c.assalto){say([['Carovaniere','Prendi quello che vuoi, ma lasciaci vivere.']]);return}
+ const ch=[['Commercia',()=>{const p={id:'car'+c.id,type:'mercante',kind:'ambulante',x:Math.floor(c.x/T),y:Math.floor(c.y/T)};p.stock=c.stock||(c.stock=mkStock(p,mulberry(c.id*7919+G.seed)));openShop(p)}]];
+ if(signore&&!c.ped)ch.push(['Chiedi un pedaggio ('+Math.round(c.val*.25)+' monete)',()=>{c.ped=1;gain('monete',Math.round(c.val*.25));fzRel(c.fz,-6);say([['Carovaniere','Paghiamo. Ma '+F.art+' lo saprà.']])}]);
+ ch.push(['Assaltala',()=>{c.assalto=1;fzRel(c.fz,-20);addHunt(10);for(const e of ents)if(e.car===c.id){e.team='e';e.aggro=1}say([['Carovaniere','Aiuto! Briganti!']])}]);
+ ch.push(['Lasciala andare',()=>{}]);
+ say([['Carovaniere','Andiamo a '+WD.pois[c.a].name+' con merce '+(c.fz==='impero'?'dell’Impero':'di '+F.n)+'. Strade brutte, di questi tempi.'],{who:'Carovaniere',text:'Cosa fai?',ch}])}
+function fzMuoviCar(dt){const z=FZS();if(!z)return;
+ for(const c of z.car.slice()){const b2=WD.pois[c.a],tx=tc(b2.x),ty=tc(b2.y)+30,dx=tx-c.x,dy=ty-c.y,l=Math.hypot(dx,dy);const d=Math.hypot(c.x-P.x,c.y-P.y);
+  if(c.assalto){if(c.mat&&!ents.some(e=>e.car===c.id&&!e.dead)){const m=gain('monete',c.val),mt=gain('materiali',ri(3,8));banner('Carovana saccheggiata','+'+m+' monete, +'+mt+' materiali');fzCarVia(c);z.car=z.car.filter(x=>x!==c)}
+   else if(!c.mat&&d>FZ_SPARISCI){z.car=z.car.filter(x=>x!==c)}}
+  else if(l<30){fzArrivo(c);fzCarVia(c);z.car=z.car.filter(x=>x!==c);continue}
+  else{const near2=c.mat&&d<60;if(!near2){c.x+=dx/l*FZ_VEL*.9*dt;c.y+=dy/l*FZ_VEL*.9*dt}}
+  if(!G.dg&&!c.mat&&d<FZ_VEDI)fzCarMat(c);else if(c.mat&&(d>FZ_SPARISCI||G.dg))fzCarVia(c);
+  if(c.mat){const n=npcs.find(x=>x.car===c.id);if(n){n.x=c.x;n.y=c.y}else npcs.push({id:'car'+c.id,car:c.id,name:'Carovana per '+WD.pois[c.a].name,x:c.x,y:c.y,spr:'merc',pal:P_MERC('#8a6a3a'),talk:()=>fzParlaCar(c)})}}}
+function fzArrivo(c){const b2=WD.pois[c.a],z=FZS();const t=z.t[b2.id];if(t&&t.fz===c.fz)t.pres=Math.min(100,t.pres+3);
+ if(fzPadrone(b2)==='tu'){const o=domDi(b2).find(o=>o.t==='villaggio'&&o.st==='ok');if(o){const v=Math.round(c.val*.15);o.cassa.monete=(o.cassa.monete||0)+v;(G.corte?CO().rap:[]).push('Una carovana ha pagato '+v+' monete di dazi a '+b2.name)}}}
+
+/* ---------- ogni alba ---------- */
+function fzAlba(){const z=FZS(),rap=[],C=typeof CO==='function'?CO():null;if(!z)return rap;
+ // le relazioni tornano piano verso il loro carattere
+ for(const f of FZK){const r=z.r[f];if(r.rel<FZ[f].rel)r.rel++;else if(r.rel>FZ[f].rel)r.rel--}
+ // tra fazioni: la tensione diventa guerra, le guerre a volte finiscono
+ for(const k in z.ff){const[a,b2]=k.split('|');if(z.ff[k]==='tensione'&&G.day>=5&&R()<.15){z.ff[k]='guerra';rap.push(FZ[a].n+' e '+FZ[b2].n+' sono in guerra')}
+  else if(z.ff[k]==='guerra'&&R()<.04&&!(k==='impero|rhivi'&&G.day<10)){z.ff[k]='tensione';rap.push(FZ[a].n+' e '+FZ[b2].n+' firmano una tregua')}}
+ // verso di te: guerra, pace, alleanza (al consiglio)
+ for(const f of FZK){const r=z.r[f];
+  if(r.st!=='guerra'&&r.rel<=FZ_GUERRA&&C)C.q.push({k:'fz_guerra',f});
+  else if(r.st==='guerra'&&r.rel>FZ_PACE&&C)C.q.push({k:'fz_pace',f});
+  else if(r.st==='pace'&&r.rel>=FZ_ALLEANZA&&!r.offerta&&C){r.offerta=G.day;C.q.push({k:'fz_alleanza',f})}
+  else if(r.st==='alleanza'&&r.rel<20){r.st='pace';rap.push(FZ[f].n+' non si considera più tua alleata')}
+  if(r.st==='pace'&&f==='impero'&&G.day%4===0&&C&&R()<.6)C.q.push({k:'fz_tributo',f});
+  if(r.st==='alleanza'&&R()<.15&&C&&fzNemici(f).length)C.q.push({k:'fz_aiuto',f,n:pick(fzNemici(f))})}
+ if(z.r.impero.st==='guerra')addHunt(3);
+ // assedi
+ for(const a of z.arm.slice()){if(a.st!=='assedio')continue;const p=WD.pois[a.tg.poi],own=fzPadrone(p);
+  if(own===a.fz){z.arm=z.arm.filter(x=>x!==a);if(a.mat)fzRitira(a);continue}
+  const mie=typeof domDi==='function'?domDi(p).filter(o=>o.st!=='persa'):[];
+  if(mie.length){if(!a.assedia){a.assedia=1;for(const o of mie)if(o.st==='ok'){domMinaccia(o);o.mk='assedio';rap.push(FZ[a.fz].n+' assedia '+domNome(o)+': difendila entro il giorno '+o.sc)}}
+   else if(mie.every(o=>o.st==='ok')){z.arm=z.arm.filter(x=>x!==a);if(a.mat)fzRitira(a);fzRel(a.fz,-5);rap.push('L’assedio di '+FZ[a.fz].n+' a '+(p.name||domPoiNome(p))+' è stato respinto')}continue}
+  if(domDi(p).length&&domDi(p).every(o=>o.st==='persa')){z.t[p.id]={fz:a.fz,pres:30+a.forza*3};z.arm=z.arm.filter(x=>x!==a);if(a.mat)fzRitira(a);rap.push(FZ[a.fz].n+' prende '+(p.name||domPoiNome(p)));continue}
+  const t=z.t[p.id],ok=R()<a.forza*8/(a.forza*8+t.pres);
+  if(ok){const prima=t.fz;z.t[p.id]={fz:a.fz,pres:30+a.forza*3};z.arm=z.arm.filter(x=>x!==a);if(a.mat)fzRitira(a);rap.push(FZ[a.fz].n+' strappa '+(p.name||domPoiNome(p))+' a '+FZ[prima].n)}
+  else{a.forza-=3;t.pres=Math.max(10,t.pres-12);if(a.forza<=0){z.arm=z.arm.filter(x=>x!==a);if(a.mat)fzRitira(a);rap.push(FZ[a.fz].n+' è stato respinto da '+(p.name||domPoiNome(p)))}}}
+ // presidi che si rinforzano, eserciti nuovi, carovane
+ for(const id in z.t)z.t[id].pres=Math.min(100,z.t[id].pres+2);
+ for(const f of FZK){if(!FZ[f].terra||z.arm.filter(a=>a.fz===f).length>=1)continue;if((fzNemici(f).length||fzSt(f)==='guerra')&&R()<.45){const a=fzArmata(f);if(a)rap.push(FZ[f].n+' mette in marcia un esercito'+(a.tg.tu?': cerca te':''))}}
+ for(let i=0;i<ri(1,2);i++)fzCarovana();
+ return rap}
+// in pace, gli eserciti che marciavano contro di te o le tue proprietà tornano indietro
+function fzRichiama(f){const z=FZS(),mie=fzMiePoi().map(p=>p.id);for(const a of z.arm.slice())if(a.fz===f&&(a.tg.tu||mie.includes(a.tg.poi))){if(a.mat)fzRitira(a);z.arm=z.arm.filter(x=>x!==a)}}
+// un traditore ti vende: chi lo pagava manda subito qualcuno
+function fzTradimento(f){fzRel(f,-10);if(FZ[f].terra)fzArmata(f,true);else if(G.corte)G.corte.sic={chi:FZ[f].n,g:G.day}}
+
+/* ---------- decisioni al consiglio ---------- */
+if(typeof CO_DEC!=='undefined')Object.assign(CO_DEC,{
+ fz_guerra(q){const f=q.f,r=FZS().r[f];if(r.st==='guerra'||r.rel>FZ_GUERRA)return null;const tr=80+G.day*5;
+  return{t:'Una dichiarazione di guerra',x:'<b>'+FZ[f].n+'</b> ne ha abbastanza di te. Un messaggero lascia un sigillo spezzato sulla soglia del covo: da oggi siete in guerra. I loro eserciti ti cercheranno'+(f==='impero'?', e la Caccia salirà ogni giorno':'')+'.',
+   s:[['Che vengano','Siete in guerra.',()=>{r.st='guerra';logR(FZ[f].n+' è in guerra con te.','#ff8080')}],['Paga un tributo ('+tr+' monete)','La guerra non scoppia, e la loro opinione di te sale.',()=>{G.coins-=tr;fzRel(f,35)},G.coins<tr]]}},
+ fz_pace(q){const f=q.f,r=FZS().r[f];if(r.st!=='guerra')return null;
+  return{t:'Una proposta di pace',x:'<b>'+FZ[f].n+'</b> manda un emissario con le mani aperte: la guerra con te costa troppo anche a loro.',
+   s:[['Accetta la pace','La guerra finisce.',()=>{r.st='pace';fzRichiama(f);logR('Pace con '+FZ[f].n+'.','#8ad06a')}],
+    ['Rifiuta','La guerra continua, e la loro opinione di te scende.',()=>{fzRel(f,-20)}]]}},
+ fz_alleanza(q){const f=q.f,r=FZS().r[f];if(r.st!=='pace')return null;const nem=fzNemici(f);
+  return{t:'Un’alleanza',x:'<b>'+FZ[f].n+'</b> ti propone un’alleanza. I loro soldati ti lasceranno in pace, i loro mercanti ti faranno sconti'+(nem.length?', ma '+nem.map(g=>FZ[g].n).join(' e ')+' non la prenderanno bene':'')+'.',
+   s:[['Accetta','Siete alleati.',()=>{r.st='alleanza';for(const g of nem)fzRel(g,-15);logR('Alleanza con '+FZ[f].n+'.','#8ad06a')}],['Rifiuta','Restate in pace.',()=>{fzRel(f,-5)}]]}},
+ fz_tributo(q){const f=q.f,r=FZS().r[f];if(r.st!=='pace')return null;const v=30+G.day*3;
+  return{t:'La tassa del mago',x:'Un esattore '+(f==='impero'?'dell’Impero':'di '+FZ[f].n)+' ti ricorda che i maghi senza padrone pagano per restare liberi: '+v+' monete.',
+   s:[['Paga','La loro opinione di te sale.',()=>{G.coins-=v;fzRel(f,10)},G.coins<v],['Rifiuta','La loro opinione di te scende molto.',()=>{fzRel(f,-15)}]]}},
+ fz_aiuto(q){const f=q.f,n=q.n,r=FZS().r[f];if(r.st!=='alleanza'||fzFF(f,n)!=='guerra')return null;const Z0=FZS();
+  return{t:'Un alleato chiede aiuto',x:'<b>'+FZ[f].n+'</b> è in guerra con '+FZ[n].n+' e ti chiede di uccidere sei dei loro soldati entro tre giorni.',
+   s:[['Accetta','Se ci riesci la loro opinione di te sale molto, se no scende.',()=>{Z0.inc={f,n,k:0,fino:G.day+3}}],['Rifiuta','La loro opinione di te scende un po’.',()=>{fzRel(f,-8)}]]}}});
+
+/* ---------- agganci ---------- */
+const _dailyTickFZ=dailyTick;dailyTick=function(){const r=_dailyTickFZ.apply(this,arguments);if(!G||!WD||(window.SIM&&SIM.attivo)||(typeof ascSim==='function'&&ascSim()))return r;
+ try{const z=FZS(),rap=fzAlba();if(z.inc&&G.day>z.inc.fino){fzRel(z.inc.f,-12);rap.push(FZ[z.inc.f].n+' aspettava il tuo aiuto, e non è arrivato');z.inc=null}
+  if(typeof CO==='function'){CO().rap=CO().rap.concat(rap);Z.csOra=1}if(rap.length)logR(rap.join('. ')+'.','#e0b0a0')}catch(e){console.error(e)}return r};
+const _updateFZ=update;update=function(dt){_updateFZ(dt);if(!G||!P||!WD||state!=='play'||(window.SIM&&SIM.attivo))return;const z=FZS();
+ if(Z.fzSess!==z){Z.fzSess=z;for(const a of z.arm)a.mat=0;for(const c of z.car)c.mat=0}  // dopo un caricamento i soldati non ci sono più: si richiamano
+ fzMuovi(dt);fzMuoviCar(dt);
+ // Cabal e Gilda in guerra: squadre nella notte
+ if(isNight()&&!G.dg&&!bossAlive()){for(const f of['cabal','gilda'])if(fzSt(f)==='guerra'&&(z.r[f].notte||0)<G.day&&R()<dt*.004){z.r[f].notte=G.day;banner('Li manda '+FZ[f].art,'Ti hanno trovato');for(let i=0;i<3;i++){const q=near(P.x+rnd(-170,170),P.y+rnd(-170,170),40),e=spawnE(wpick(FZ[f].u),q[0],q[1],{aggro:1,noPort:1});e.fz=f}}}};
+// pattuglie nelle terre delle fazioni
+const _spawnEFZ=spawnE;spawnE=function(type,x,y,o){if(o&&o.wand&&G&&WD&&!G.dg&&!(window.SIM&&SIM.attivo)&&R()<FZ_PATTUGLIE){const f=fzTerraDi(x,y);
+  if(f&&FZ[f]&&f!=='tu'){const e=_spawnEFZ(wpick(FZ[f].u),x,y,Object.assign({},o,{noDif:1}));if(e){e.fz=f;if(fzSt(f)==='guerra'){if(e.team==='n')provoke(e)}else if(e.type!=='guardia'){e.team='n';e.ai='neutral';e.pattuglia=1}}return e}}
+ return _spawnEFZ.apply(this,arguments)};
+// uccidere i soldati di una fazione la fa arrabbiare (e fa piacere ai suoi nemici)
+const _killFZ=kill;kill=function(e,src){const vivo=e&&!e.dead;const r=_killFZ.apply(this,arguments);if(!vivo||!G||!G.fz)return r;const f=e.fz||FZ_TIPO[e.type];
+ if(f&&FZ[f]){fzRel(f,e.fz?-3:-.2);for(const g of fzNemici(f))fzRel(g,e.fz?1:.1);const inc=G.fz.inc;if(inc&&inc.n===f){inc.k++;if(inc.k>=6){fzRel(inc.f,25);banner('Promessa mantenuta',FZ[inc.f].n+' ti è grata');G.fz.inc=null}}}return r};
+// negozi: chiusi ai nemici della terra, sconto agli alleati
+const _openShopFZ=openShop;openShop=function(p){const f=p&&p.x!=null?fzTerraDi(tc(p.x),tc(p.y)):null;if(f&&FZ[f]&&fzSt(f)==='guerra'&&String(p.id).slice(0,3)!=='car'){say([[MERCN[p.kind]||'Mercante','Non vendo ai nemici '+(f==='impero'?'dell’Impero':'di '+FZ[f].n)+'. Vattene, prima che chiami le guardie.']]);return}return _openShopFZ.apply(this,arguments)};
+const _priceFZ=price;price=function(v){let r=_priceFZ(v);if(shopP&&shopP.x!=null){const f=fzTerraDi(tc(shopP.x),tc(shopP.y));if(f&&FZ[f]&&fzSt(f)==='alleanza')r=Math.max(1,Math.round(r*.8))}return r};
+
+/* ---------- mappa ---------- */
+const _drawMapFZ=drawMap;drawMap=function(){_drawMapFZ();const c=$('mapc'),z=G&&G.fz;if(!c||!z||G.dg)return;const g=c.getContext('2d'),s=3;
+ for(const id in z.t){const p=WD.pois[id];const st=G.poi[p.id];if(!st||!(st.known||M.seen[p.y*WW+p.x]))continue;const f=fzPadrone(p),col=f==='tu'?'#ffffff':FZ[f].col;
+  g.strokeStyle='#000';g.lineWidth=4;g.beginPath();g.arc(p.x*s,p.y*s,8,0,6.283);g.stroke();g.strokeStyle=col;g.lineWidth=2;g.stroke()}
+ const vicino=(x,y)=>Math.hypot(x-P.x,y-P.y)<70*T||M.seen[Math.floor(y/T)*WW+Math.floor(x/T)];
+ for(const a of z.arm){if(!vicino(a.x,a.y))continue;const X=a.x/T*s,Y=a.y/T*s,m=fzMeta(a);
+  if(m){g.strokeStyle=FZ[a.fz].col;g.globalAlpha=.5;g.setLineDash([3,3]);g.lineWidth=1;g.beginPath();g.moveTo(X,Y);g.lineTo(m[0]/T*s,m[1]/T*s);g.stroke();g.setLineDash([]);g.globalAlpha=1}
+  g.fillStyle='#000';g.fillRect(X-1,Y-12,2,13);g.beginPath();g.moveTo(X,Y-12);g.lineTo(X+10,Y-8);g.lineTo(X,Y-4);g.closePath();g.fill();g.fillStyle=FZ[a.fz].col;g.beginPath();g.moveTo(X+1,Y-11);g.lineTo(X+8,Y-8);g.lineTo(X+1,Y-5);g.closePath();g.fill()}
+ for(const k of z.car){if(!vicino(k.x,k.y))continue;const X=k.x/T*s,Y=k.y/T*s;g.fillStyle='#000';g.fillRect(X-4,Y-4,8,8);g.fillStyle='#e8c050';g.fillRect(X-3,Y-3,6,6)}};
+if(typeof mpLegenda==='function'){const _mpLegendaFZ=mpLegenda;mpLegenda=function(){let h=_mpLegendaFZ();const z=G&&G.fz;if(!z)return h;
+ const viste=[...new Set(Object.keys(z.t).filter(id=>{const st=G.poi[id];return st&&st.known}).map(id=>fzPadrone(WD.pois[id])))];
+ h+=viste.map(f=>'<span><i style="background:transparent;border:2px solid '+(f==='tu'?'#fff':FZ[f].col)+';border-radius:50%"></i>'+(f==='tu'?'Terra tua':'Terra: '+FZ[f].n)+'</span>').join('');
+ if(z.arm.length)h+='<span><i style="background:#e05050"></i>Esercito in marcia</span>';if(z.car.length)h+='<span><i style="background:#e8c050"></i>Carovana</span>';return h}}
+if(typeof mpStato==='function'){const _mpStatoFZ=mpStato;mpStato=function(p){const o=_mpStatoFZ(p);const z=G&&G.fz;if(z&&p&&z.t[p.id]&&Array.isArray(o)){const f=fzPadrone(p);
+  o.push(f==='tu'?'È terra tua.':'Terra '+(f==='impero'?'dell’Impero':'di '+FZ[f].n)+' ('+FZ_ST[fzSt(f)]+' con te), presidio '+z.t[p.id].pres+'.');
+  const as=z.arm.find(a=>a.st==='assedio'&&a.tg.poi===p.id);if(as)o.push('Assediata da '+FZ[as.fz].n+'.')}return o}}
+
+/* ---------- scheda Fazioni nel covo ---------- */
+(function(){const tabs=document.querySelector('#covo .mtabs');if(!tabs||tabs.querySelector('[data-ct="fazioni"]'))return;const b0=document.createElement('button');b0.dataset.ct='fazioni';b0.textContent='Fazioni';
+ tabs.insertBefore(b0,tabs.querySelector('[data-ct="rapporti"]'));b0.addEventListener('click',()=>{cTab='fazioni';$('cmsg').textContent='';renderCovo()})})();
+function fzHTML(){const z=FZS();if(!z)return'';let h='<p class="hint">Le potenze del mondo. La loro opinione di te sale con doni, tributi e favori, scende quando uccidi i loro soldati, assalti le carovane o rifiuti. Sotto '+FZ_GUERRA+' ti dichiarano guerra; sopra '+FZ_ALLEANZA+' ti propongono un’alleanza. Le terre (anelli colorati sulla mappa) cambiano padrone quando un esercito vince un assedio.</p>';
+ h+=FZK.map(f=>{const r=z.r[f],terre=Object.keys(z.t).filter(id=>fzPadrone(WD.pois[id])===f).length,arm=z.arm.filter(a=>a.fz===f).length,nem=fzNemici(f),al=FZK.filter(g=>g!==f&&fzFF(f,g)==='alleanza');
+  const col=r.st==='guerra'?'#ff8080':r.st==='alleanza'?'#8ad06a':'#c8c0d0';
+  return'<div class="row"><div class="t"><b style="color:'+FZ[f].col+'">'+FZ[f].n+'</b> <small style="color:'+col+'">'+FZ_ST[r.st]+' con te · opinione '+Math.round(r.rel)+'</small>'+
+   '<small>'+(FZ[f].terra?terre+(terre===1?' terra · ':' terre · ')+(arm===1?'un esercito in marcia':arm+' eserciti in marcia'):'Niente terre: agisce di notte, con le sue squadre')+(nem.length?' · in guerra con '+nem.map(g=>FZ[g].n).join(', '):'')+(al.length?' · alleata di '+al.map(g=>FZ[g].n).join(', '):'')+'</small>'+
+   bar((r.rel+100)/200,col)+'</div>'+
+   '<button class="btn" data-a="fzDono" data-x="'+f+'"'+(G.coins<FZ_DONO?' disabled':'')+'>Dono ('+FZ_DONO+')</button>'+
+   (r.st==='guerra'?'<button class="btn" data-a="fzPace" data-x="'+f+'"'+(G.coins<fzCostoPace(f)?' disabled':'')+'>Chiedi la pace ('+fzCostoPace(f)+')</button>':'')+
+   (r.st==='pace'&&r.rel>=FZ_ALLEANZA?'<button class="btn" data-a="fzAll" data-x="'+f+'">Proponi alleanza</button>':'')+'</div>'}).join('');
+ if(z.inc)h+='<div class="cb"><b>Promessa</b>Uccidi soldati '+(z.inc.n==='impero'?'dell’Impero':'di '+FZ[z.inc.n].n)+' per '+FZ[z.inc.f].n+': '+z.inc.k+'/6, entro il giorno '+z.inc.fino+'.</div>';
+ return h}
+function fzCostoPace(f){return 60+Math.max(0,-Math.round(FZS().r[f].rel))*2}
+const _renderCovoFZ=renderCovo;renderCovo=function(){_renderCovoFZ();if(cTab!=='fazioni'||!G)return;$('cbody').innerHTML=fzHTML()};
+const _covoActionFZ=covoAction;covoAction=function(t){const d=t.dataset,a=d.a;if(!a||a.slice(0,2)!=='fz')return _covoActionFZ(t);const f=d.x,z=FZS(),r=z.r[f];let msg='';
+ if(a==='fzDono'&&G.coins>=FZ_DONO){G.coins-=FZ_DONO;const v=Math.max(2,Math.round(10*(1-r.rel/150)));fzRel(f,v);msg=FZ[f].n+' accetta il dono (opinione +'+v+').'}
+ if(a==='fzPace'&&r.st==='guerra'){const c=fzCostoPace(f);if(G.coins>=c){G.coins-=c;r.st='pace';r.rel=Math.max(r.rel,FZ_PACE+5);fzRichiama(f);msg='Pace con '+FZ[f].n+'.'}}
+ if(a==='fzAll'&&r.st==='pace'&&r.rel>=FZ_ALLEANZA){r.st='alleanza';for(const g of fzNemici(f))fzRel(g,-15);msg='Alleanza con '+FZ[f].n+'.'}
+ $('cmsg').textContent=msg;renderCovo()};
+
+window.__dbg=Object.assign(window.__dbg||{},{FZS,fzRel,fzSt,fzArmata,fzCarovana,fzAlba,fzPadrone,fzTerraDi,fzMuovi,fzMuoviCar,fzMaterializza,fzRitira,fzTradimento,fzHTML,FZ});
+
+</script>
+<script>
+/* Il Sussurro di Pale: presagi.js
+   Presagi: ogni partita ha regole sue (passo 3 dell'ordine della profondità, scelte di Giacomo).
+   - Due presagi a caso all'inizio, uno nuovo diventando Mago e uno diventando Signore.
+   - Escono a caso (PR, pesati con PR_PESO): quasi tutti a doppio taglio, alcuni toccano il mondo e
+     le fazioni, pochi e rari sono solo doni. Nessuno è solo una maledizione.
+   - Appena arriva, un presagio si può scacciare pagando un prezzo a caso (PR_PREZZI: vita massima,
+     Caccia o metà delle monete). I doni non si scacciano: nessuno lo farebbe.
+   - Si leggono nella Panoramica e in Personaggio; quelli già visti restano nel Diario (META.pres).
+   Ogni presagio agisce in un aggancio (pw, isNight, hurtPlayer, drink, addCoins, gainXp, price,
+   cmPrezzo, gain, refreshRecruits, chestOpen, coSpia, fzArmata, i gestori del consiglio, l'alba).
+   Stato in G.pres da PRS(); prA(id) dice se un presagio è attivo. Spento in simulazione. */
+
+const PR={
+ peste:['L’Anno della Peste','doppio','I nemici a volte ti avvelenano quando ti colpiscono. Le fiale di guarigione curano il doppio.'],
+ tempesta:['Warren in tempesta','doppio','Le magie fanno il 25% di danni in più, ma il caos sale il doppio.'],
+ luna:['Luna di sangue','doppio','Le notti durano di più, e di notte le magie fanno il 30% in più. Ma di notte i nemici sono di più.'],
+ oro:['Febbre dell’oro','doppio','Le monete che trovi valgono la metà in più, ma ogni alba la Caccia sale di 5.'],
+ migrazione:['La migrazione','doppio','I nemici erranti arrivano molto più spesso, ma danno un quarto di esperienza in più.'],
+ eresia:['Tempo di eresie','doppio','La fede rende il doppio, ma gli inquisitori bruciano spesso le case di preghiera.'],
+ compagnie:['Compagnie libere','doppio','I mercenari costano metà a reclutarli, ma ogni giorno il loro morale cala.'],
+ guerra:['La Guerra dell’Impero','mondo','L’Impero è in guerra con Darujhistan e con i Rhivi, e i suoi eserciti sono più grossi. Ogni soldato imperiale ucciso lascia monete.'],
+ carestia:['Carestia','mondo','Le carovane sono rare e i mercanti chiedono il 40% in più. Ma quello che vendi lo pagano la metà in più.'],
+ cabal:['Il Cabal si muove','mondo','Nella tua corte si complotta il doppio, ma le tue spie vedono di più.'],
+ tregua:['Tregua santa','mondo','Nessuna fazione può dichiararti guerra, ma nessuna ti offre alleanze.'],
+ oponn:['Favore di Oponn','dono','I forzieri danno più monete, e spesso un glifo in più.'],
+ pellegrini:['L’anno dei pellegrini','dono','Reclutare costa meno, e ogni alba arrivano fedeli e fede.']};
+const PR_PESO={doppio:3,mondo:3,dono:1};
+const PR_PREZZI={vita:['15 di vita massima, per sempre','vita'],caccia:['la Caccia sale di 40','caccia'],monete:['metà delle tue monete','monete'],debito:['un debito di 80 monete: metà di quello che guadagni va a pagarlo','debito']};
+const PR_MONETE_MIN=80;   // sotto questa cifra metà delle monete non costa niente: al suo posto c'è il debito
+const PR_TIPO={doppio:'a doppio taglio',mondo:'sul mondo',dono:'un dono'};
+
+function PRS(){if(!G)return null;if(!G.pres)G.pres={a:[],via:[],q:[],rango:0,ok:0};return G.pres}
+function prA(id){return!!(G&&G.pres&&G.pres.a.includes(id))}
+// window.PR_NO: i test che non riguardano i presagi li spengono, perché cambierebbero prezzi, danni e dialoghi a caso
+function prSim(){return!!window.PR_NO||(window.SIM&&SIM.attivo)||(typeof ascSim==='function'&&ascSim())}
+function prPesca(){const S=PRS(),usati=S.a.concat(S.via,S.q),c=Object.keys(PR).filter(k=>!usati.includes(k));if(!c.length)return null;
+ let t=0;for(const k of c)t+=PR_PESO[PR[k][1]];let r=R()*t;for(const k of c){r-=PR_PESO[PR[k][1]];if(r<=0)return k}return c[c.length-1]}
+function prPrezzo(k){if(k==='debito'){const S=PRS();S.debito=(S.debito||0)+80}if(k==='vita'){G.mhpLoss=(G.mhpLoss||0)+15;recalc();P.hp=Math.min(P.hp,P.mhp)}if(k==='caccia')addHunt(40);if(k==='monete')G.coins=Math.floor(G.coins/2)}
+function prAttiva(id){const S=PRS();if(!S.a.includes(id))S.a.push(id);if(META){META.pres=META.pres||{};META.pres[id]=1;saveMeta()}
+ if(id==='guerra'&&typeof FZS==='function'&&FZS()){fzSetFF('impero','darujhistan','guerra');fzSetFF('impero','rhivi','guerra')}}
+// annuncia il prossimo presagio in coda: si accetta, o si scaccia pagando
+function prAnnuncia(){const S=PRS(),id=S.q.shift();if(!id)return;const P0=PR[id],dono=P0[1]==='dono',pz=pick(['vita','caccia',G.coins>=PR_MONETE_MIN?'monete':'debito']);
+ const ch=[['Accettalo',()=>{prAttiva(id);banner(P0[0],'Un presagio per questa vita')}]];
+ if(!dono)ch.push(['Scaccialo: costa '+PR_PREZZI[pz][0],()=>{prPrezzo(pz);S.via.push(id);banner('Presagio scacciato',P0[0])}]);
+ say([['Un presagio','Il cielo, gli uccelli, le ossa nel fuoco: tutto dice la stessa cosa.'],{who:'Un presagio · '+PR_TIPO[P0[1]],text:P0[0]+'. '+P0[2]+(dono?'':' Lo accetti?'),ch}])}
+
+/* ---------- arrivo dei presagi ---------- */
+const _updatePR=update;update=function(dt){_updatePR(dt);if(!G||!P||state!=='play'||prSim())return;const S=PRS();
+ if(!S.ok){S.ok=1;for(let i=0;i<2;i++){const k=prPesca();if(k)S.q.push(k)}}
+ const A=typeof AS==='function'?AS():null;if(A&&A.r>S.rango){S.rango=A.r;const k=prPesca();if(k)S.q.push(k)}
+ if(S.q.length&&!DQ.length&&!G.picks&&!(G.fq&&G.fq.length)){prAnnuncia();return}
+ if(prA('tempesta')){if(Z.prCh!=null&&P.chaos>Z.prCh)P.chaos=Math.min(100,P.chaos+(P.chaos-Z.prCh));Z.prCh=P.chaos}
+ if(prA('migrazione')&&!G.dg)spawnT-=dt*.6;
+ if(prA('luna')&&isNight()&&!G.dg)spawnT-=dt*.3};
+
+/* ---------- effetti ---------- */
+const _pwPR=pw;pw=function(){let m=_pwPR();if(G&&G.pres){if(prA('tempesta'))m*=1.25;if(prA('luna')&&isNight())m*=1.3}return m};
+const _isNightPR=isNight;isNight=function(){if(G&&G.pres&&prA('luna'))return G.tday>115&&G.tday<235;return _isNightPR()};
+const _hurtPlayerPR=hurtPlayer;hurtPlayer=function(d,who){const r=_hurtPlayerPR.apply(this,arguments);if(prA('peste')&&P&&!P.dead&&who&&!/proprio|tuo|tua|stess/.test(String(who))&&R()<.2)P.poison=Math.max(P.poison||0,4);return r};
+const _drinkPR=drink;drink=function(k){const ok=G&&G.inv.f[k]>0;const r=_drinkPR.apply(this,arguments);if(ok&&k==='cura'&&prA('peste')){healP(P.mhp*.5);P.poison=0}return r};
+const _addCoinsPR=addCoins;addCoins=function(v){if(v>0&&prA('oro'))v*=1.5;const S=G&&G.pres;
+ if(v>0&&S&&S.debito>0){const r=_addCoinsPR(v),p=Math.min(S.debito,Math.floor(r/2));G.coins-=p;S.debito-=p;if(S.debito<=0){S.debito=0;banner('Debito saldato','Il presagio non ti deve più niente')}return r-p}
+ return _addCoinsPR(v)};
+const _gainXpPR=gainXp;gainXp=function(v){if(v>0&&prA('migrazione'))v*=1.25;return _gainXpPR(v)};
+const _pricePR=price;price=function(v){let r=_pricePR(v);if(prA('carestia'))r=Math.round(r*1.4);return r};
+if(typeof cmPrezzo==='function'){const _cmPrezzoPR=cmPrezzo;cmPrezzo=function(){let r=_cmPrezzoPR.apply(this,arguments);if(prA('carestia'))r=Math.round(r*1.5);return r}}
+const _gainPR=gain;gain=function(k,n){if(k==='fede'&&n>0&&prA('eresia'))n*=2;return _gainPR(k,n)};
+const _refreshRecruitsPR=refreshRecruits;refreshRecruits=function(){_refreshRecruitsPR.apply(this,arguments);const m=(prA('compagnie')?.5:1)*(prA('pellegrini')?.7:1);
+ if(m<1&&G){for(const x of G.recruits||[])x.hire=Math.round(x.hire*m);for(const x of G.arecruits||[])x.hire=Math.round(x.hire*m)}};
+const _chestOpenPR=chestOpen;chestOpen=function(c){const r=_chestOpenPR.apply(this,arguments);if(prA('oponn')){gain('monete',ri(8,20));if(R()<.35&&typeof rollGlyph==='function')items.push({x:tc(c.x)+rnd(-8,8),y:tc(c.y)+12,k:'gl',v:rollGlyph(),b:R()*6})}return r};
+if(typeof coSpia==='function'){const _coSpiaPR=coSpia;coSpia=function(){return _coSpiaPR()+(prA('cabal')?2:0)}}
+if(typeof fzArmata==='function'){const _fzArmataPR=fzArmata;fzArmata=function(f){const a=_fzArmataPR.apply(this,arguments);if(a&&f==='impero'&&prA('guerra'))a.forza=Math.min(15,a.forza+3);return a}}
+if(typeof CO_DEC!=='undefined'){for(const k of['fz_guerra','fz_alleanza'])if(CO_DEC[k]){const _f=CO_DEC[k];CO_DEC[k]=function(q){if(prA('tregua'))return null;return _f.apply(this,arguments)}}}
+const _killPR=kill;kill=function(e,src){const vivo=e&&!e.dead;const r=_killPR.apply(this,arguments);if(vivo&&prA('guerra')&&(e.fz==='impero'||(typeof FZ_TIPO!=='undefined'&&FZ_TIPO[e.type]==='impero')))items.push({x:e.x,y:e.y+6,k:'coin',v:ri(3,8),b:0});return r};
+// all'alba
+const _dailyTickPR=dailyTick;dailyTick=function(){const r=_dailyTickPR.apply(this,arguments);if(!G||!G.pres||prSim())return r;const rap=[];
+ if(prA('oro'))addHunt(5);
+ if(prA('eresia')&&G.cult&&G.cult.f>10&&R()<.25){const l=Math.ceil(G.cult.f*.25);G.cult.f-=l;rap.push('Gli inquisitori hanno bruciato una casa di preghiera: '+l+' fedeli perduti')}
+ if(prA('compagnie'))for(const m of G.mercs||[])if(m.status!=='dead'&&m.status!=='gone')m.morale=Math.max(0,m.morale-3);
+ if(prA('pellegrini')){gain('fede',3);if(META.patron&&typeof folCap==='function'&&G.cult)G.cult.f=Math.min(folCap(),G.cult.f+3)}
+ if(prA('carestia')&&G.fz&&G.fz.car.length>1)G.fz.car=G.fz.car.slice(0,1);
+ if(prA('guerra')&&typeof fzArmata==='function'&&G.fz&&G.fz.arm.filter(a=>a.fz==='impero').length<2&&R()<.4){const a=fzArmata('impero');if(a)rap.push('L’Impero mette in marcia un altro esercito')}
+ if(prA('cabal')&&typeof coMembri==='function'&&G.corte){const C=CO();for(const x of coMembri()){if(C.comp.some(c=>c.chi===x.id)||coOp(x)>=CO_SOGLIA)continue;if(R()<CO_P_COMP)C.comp.push({id:'c'+(C.cid++),chi:x.id,tipo:pick(['furto','tradimento','diserzione']),ber:null,prog:0,scop:0})}}
+ if(rap.length){logR(rap.join('. ')+'.','#c9a0ff');if(G.corte)CO().rap=CO().rap.concat(rap)}return r};
+
+/* ---------- dove si leggono ---------- */
+function prHTML(){const S=PRS();if(!S||(!S.a.length&&!S.debito))return'';return(S.debito>0?'<div style="margin-top:4px;color:#ff9a80">Debito per un presagio scacciato: '+S.debito+' monete. Metà di quello che guadagni va a pagarlo.</div>':'')+S.a.map(id=>'<div style="margin-top:4px"><b style="color:#c9a0ff">'+PR[id][0]+'</b> <small style="color:#9a90a8">('+PR_TIPO[PR[id][1]]+')</small><br><span style="font-size:13px">'+PR[id][2]+'</span></div>').join('')}
+if(typeof pnHTML==='function'){const _pnHTMLPR=pnHTML;pnHTML=function(){let h=_pnHTMLPR();const S=G&&G.pres;if(!S||!S.a.length)return h;const i=h.lastIndexOf('</div>');
+ return h.slice(0,i)+pnRiquadro('I presagi di questa vita',prHTML()+'<p class="hint" style="margin:6px 0 0">Altri arrivano diventando Mago e Signore.</p>')+h.slice(i)}}
+const _renderMenuPR=renderMenu;renderMenu=function(){_renderMenuPR();const b=$('mbody');if(!b||!G)return;
+ if(mTab==='d'&&G.pres&&G.pres.a.length)b.insertAdjacentHTML('afterbegin','<h3>Presagi</h3>'+prHTML());
+ if(mTab==='diario'&&META&&META.pres){const vis=Object.keys(PR).filter(k=>META.pres[k]);b.insertAdjacentHTML('beforeend','<h3>Presagi conosciuti '+vis.length+'/'+Object.keys(PR).length+'</h3>'+vis.map(k=>'<div class="cb"><b style="color:#c9a0ff">'+PR[k][0]+'</b>'+PR[k][2]+'</div>').join('')+(vis.length<Object.keys(PR).length?'<p class="hint">Gli altri li scoprirai nelle prossime vite.</p>':''))}};
+
+window.__dbg=Object.assign(window.__dbg||{},{PRS,prA,prAttiva,prPesca,prAnnuncia,PR});
+
+</script>
+<script>if(typeof viaHTML!=='function'||typeof AR!=='function'||typeof IM!=='function'||typeof SZ!=='function'||typeof AS!=='function'||typeof yRaggio!=='function'||typeof DM!=='function'||typeof accendi!=='function'||typeof pnHTML!=='function'||typeof avFormazione!=='function'||typeof cmMerce!=='function'||typeof lgFolla!=='function'||typeof abAlbero!=='function'||typeof rsOccupato!=='function'||typeof coAlba!=='function'||typeof fzAlba!=='function'||typeof prA!=='function'||typeof FUS==='undefined'||typeof __dbg==='undefined')window.__showErr('Caricamento incompleto: '+[typeof __dbg,typeof FUS,typeof viaHTML].join(','));</script>
 <script>/* se il telefono passa in verticale durante il gioco, si apre il menu: il gioco va in pausa */
 (function(){const mq=matchMedia('(orientation:portrait) and (max-width:600px)');const f=()=>{if(mq.matches&&typeof state!=='undefined'&&state==='play')try{openMenu()}catch(e){}};if(mq.addEventListener)mq.addEventListener('change',f);else if(mq.addListener)mq.addListener(f);setTimeout(f,0)})();</script>
 <script>/* schermo intero: automatico quando inizi o continui un viaggio da un telefono, e a mano dalle Opzioni.
