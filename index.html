@@ -4780,7 +4780,651 @@ const _renderMenuPR=renderMenu;renderMenu=function(){_renderMenuPR();const b=$('
 window.__dbg=Object.assign(window.__dbg||{},{PRS,prA,prAttiva,prPesca,prAnnuncia,PR});
 
 </script>
-<script>if(typeof viaHTML!=='function'||typeof AR!=='function'||typeof IM!=='function'||typeof SZ!=='function'||typeof AS!=='function'||typeof yRaggio!=='function'||typeof DM!=='function'||typeof accendi!=='function'||typeof pnHTML!=='function'||typeof avFormazione!=='function'||typeof cmMerce!=='function'||typeof lgFolla!=='function'||typeof abAlbero!=='function'||typeof rsOccupato!=='function'||typeof coAlba!=='function'||typeof fzAlba!=='function'||typeof prA!=='function'||typeof FUS==='undefined'||typeof __dbg==='undefined')window.__showErr('Caricamento incompleto: '+[typeof __dbg,typeof FUS,typeof viaHTML].join(','));</script>
+<script>
+/* Il Sussurro di Pale: patti.js
+   Patti che riscrivono le regole (passo 4 dell'ordine della profondità, scelte di Giacomo).
+   - Li offrono dei e Ascendenti, solo come voci: diventando Mago e Signore, e di rado all'alba
+     (dal quarto giorno, al massimo uno ogni PA_PAUSA giorni). Ogni offerta mostra due patti di due
+     dei diversi; puoi prenderne uno o rifiutare. Al massimo PA_MAX patti insieme.
+   - Ogni patto cambia una regola base in modo netto, nel bene e nel male (PA).
+   - Si possono rompere, a caro prezzo: il prezzo è deciso quando stringi il patto e lo vedi prima
+     di romperlo (PA_ROTTURA: vita massima per sempre, oppure la vendetta del dio: Caccia e una
+     squadra di sicari la notte stessa).
+   - Si leggono nella Panoramica, in Personaggio (con il bottone per romperli) e nel Diario (META.patti).
+   Effetti negli agganci: healP, kill, cast, pw, dmg, addCoins, drink, hurtPlayer, travelTo, drawMap,
+   update. Stato in G.patti da PAS(); paA(id) dice se un patto è attivo. window.PA_NO li spegne nei
+   test che non li riguardano; spenti anche in simulazione. */
+
+const PA={
+ soglia:['Patto della Soglia','Hood','Non puoi più curarti in nessun modo. Ogni nemico ucciso ti ridà il 4% della vita massima, un boss il 30%.'],
+ sangue:['Patto del Sangue antico','K’rul','Le magie costano vita invece di potere (metà del loro costo), e fanno il 70% di danni in più.'],
+ ombra:['Patto dell’Ombra','il Trono d’Ombra','Quando ti colpiscono svanisci per un istante (al massimo ogni 6 secondi). Ma sotto il sole perdi vita piano.'],
+ gemelli:['Patto dei Gemelli','Oponn','Ogni tuo colpo fa da zero al doppio dei danni. Ogni moneta che trovi vale niente o il doppio.'],
+ veggente:['Patto della Veggente','la Regina dei Sogni','Conosci subito ogni fiala, carta e reliquia. Ma la mappa del mondo ti è negata.'],
+ cinghiale:['Patto del Cinghiale','Fener','Chi ti colpisce da vicino subisce gli stessi danni. Ma non puoi più bere fiale.'],
+ guaritrice:['Patto della Guaritrice','Soliel','Le cure valgono il doppio e calmano il caos. Ma il potere non si ricarica da solo: te lo ridanno solo le uccisioni.'],
+ dormiente:['Patto della Dea dormiente','Burn','Stando fermo subisci metà dei danni. Ma la terra non ti lascia viaggiare: niente pietre del Cerchio né viaggi rapidi.']};
+const PA_MAX=3,PA_PAUSA=5,PA_ALBA=.12;
+const PA_ROTTURA={vita:['20 di vita massima, per sempre'],vendetta:['la vendetta del dio: la Caccia sale di 30 e stanotte arrivano i suoi sicari']};
+const PA_VOCI=['Una voce che non è la tua ti parla da dentro il warren.','Il fuoco si piega da una parte sola. Qualcuno ascolta.','Le ossa sul sentiero formano un nome che conosci.'];
+
+function PAS(){if(!G)return null;if(!G.patti)G.patti={a:[],rotti:[],prezzo:{},rango:0,ult:0,offerta:null};return G.patti}
+function paA(id){return!!(G&&G.patti&&G.patti.a.includes(id))}
+function paSpento(){return!!window.PA_NO||(window.SIM&&SIM.attivo)||(typeof ascSim==='function'&&ascSim())}
+function paScelta(){const S=PAS(),c=Object.keys(PA).filter(k=>!S.a.includes(k)&&!S.rotti.includes(k)).sort(()=>R()-.5);const out=[];for(const k of c){if(!out.some(x=>PA[x][1]===PA[k][1]))out.push(k);if(out.length>=2)break}return out}
+function paStringi(id){const S=PAS();if(S.a.includes(id))return;S.a.push(id);S.prezzo[id]=R()<.5?'vita':'vendetta';if(META){META.patti=META.patti||{};META.patti[id]=1;saveMeta()}
+ if(id==='veggente')paVedi();if(id==='guaritrice')Z.paMp=P.mp;banner(PA[id][0],PA[id][1]+' ti ha preso in parola');logR('Hai stretto il '+PA[id][0]+' con '+PA[id][1]+'. '+PA[id][2],'#c9a0ff')}
+function paRompi(id){const S=PAS();if(!S.a.includes(id))return;S.a=S.a.filter(x=>x!==id);S.rotti.push(id);const k=S.prezzo[id];
+ if(k==='vita'){G.mhpLoss=(G.mhpLoss||0)+20;recalc();P.hp=Math.min(P.hp,P.mhp)}else{addHunt(30);S.vendetta={dio:PA[id][1]}}
+ banner('Patto rotto',PA[id][1]+' non dimentica');logR('Hai rotto il '+PA[id][0]+'. Prezzo: '+PA_ROTTURA[k][0]+'.','#ff8080')}
+function paOffri(perche){const S=PAS(),c=paScelta();if(!c.length||S.a.length>=PA_MAX)return false;S.ult=G.day;S.offerta=c;
+ state='pick';$('ptitle').textContent='Un patto';$('psub').textContent=(perche||pick(PA_VOCI))+' Puoi prenderne uno, o rifiutare. Un patto si può rompere, ma costa.';
+ $('pgrid').innerHTML=c.map((k,i)=>'<button class="card" data-i="'+i+'" style="--wc:#c9a0ff"><b>'+PA[k][0]+'</b><small style="color:#c9a0ff">offerto da '+PA[k][1]+'</small><span>'+PA[k][2]+'</span></button>').join('')+
+  '<button class="card" data-i="no" style="--wc:#6a6078"><b>Rifiuta</b><small>nessun patto</small><span>Gli dei aspettano. Ne arriveranno altri.</span></button>';$('pick').style.display='flex';sfx('ritual');
+ $('pgrid').onclick=ev=>{const el=ev.target.closest('[data-i]');if(!el)return;$('pick').style.display='none';state='play';S.offerta=null;if(el.dataset.i!=='no')paStringi(c[+el.dataset.i]);saveRun()};return true}
+function paVedi(){for(const k of FK)G.idf[k]=1;for(const k of CK)G.idc[k]=1;for(const k of(G.bag||[]).concat(G.rel||[]))G.relId[k]=1}
+
+/* ---------- quando arrivano ---------- */
+const _updatePA=update;update=function(dt){_updatePA(dt);if(!G||!P||paSpento())return;const S=PAS();
+ if(state==='play'&&!DQ.length&&!G.picks&&!(G.fq&&G.fq.length)&&!(G.pres&&G.pres.q&&G.pres.q.length)){const A=typeof AS==='function'?AS():null;
+  if(A&&A.r>S.rango){S.rango=A.r;if(paOffri(A.r===1?'Ora che sei Mago, gli dei ti guardano.':'Un Signore fa gola a ogni dio.'))return}
+  if(S.alba){S.alba=0;if(paOffri())return}}
+ if(state!=='play')return;
+ if(paA('ombra')&&!G.dg&&!isNight()&&!P.dead){P.hp-=P.mhp*.0025*dt;if(P.hp<=0){P.hp=0;die('la luce del giorno')}}
+ if(paA('guaritrice')){if(Z.paMp!=null&&P.mp>Z.paMp)P.mp=Z.paMp;Z.paMp=P.mp}
+ if(paA('dormiente'))Z.paFermo=(Math.abs(P.mvx||0)+Math.abs(P.mvy||0)<.1)?(Z.paFermo||0)+dt:0;
+ if(paA('veggente')&&R()<dt)paVedi();
+ if(S.vendetta&&isNight()&&!G.dg&&!bossAlive()){const v=S.vendetta;S.vendetta=null;banner('La vendetta di '+v.dio,'I suoi ti hanno trovato');sfx('rumble');
+  for(const t of['sicario','assassino','assassino','cabalista']){const q=near(P.x+rnd(-170,170),P.y+rnd(-170,170),40);spawnE(t,q[0],q[1],{aggro:1,noPort:1})}}};
+const _dailyTickPA=dailyTick;dailyTick=function(){const r=_dailyTickPA.apply(this,arguments);if(!G||paSpento())return r;const S=PAS();
+ if(G.day>=4&&G.day-(S.ult||0)>=PA_PAUSA&&S.a.length<PA_MAX&&R()<PA_ALBA)S.alba=1;return r};
+
+/* ---------- le regole riscritte ---------- */
+const _healPPA=healP;healP=function(v){if(paA('soglia')&&!Z.paCura)return;if(paA('guaritrice')&&v>0){v*=2;P.chaos=Math.max(0,P.chaos-v*.3)}return _healPPA(v)};
+const _killPA=kill;kill=function(e,src){const vivo=e&&!e.dead&&e.team==='e';const r=_killPA.apply(this,arguments);if(!vivo||!G||!G.patti)return r;
+ if(paA('soglia')&&P&&!P.dead){P.hp=Math.min(P.mhp,P.hp+P.mhp*(e.isBoss?.3:.04))}
+ if(paA('guaritrice')&&P){P.mp=Math.min(P.mmp,P.mp+12);Z.paMp=P.mp}return r};
+const _castPA=cast;cast=function(slot){const id=G&&G.eq[slot];if(!paA('sangue')||!id||!W[id])return _castPA.apply(this,arguments);
+ const w=W[id],c0=w.cost,costo=Math.max(1,c0*.5);if(P.hp<=costo+1){ftext(P.x,P.y-16,'Il sangue non basta','#ff6060');return}
+ const prima=lastCast[id];w.cost=0;try{_castPA.apply(this,arguments)}finally{w.cost=c0}
+ if(lastCast[id]!==prima){P.hp-=costo;ftext(P.x+6,P.y-10,'-'+Math.round(costo),'#c03040',9)}};
+const _pwPA=pw;pw=function(){let m=_pwPA();if(G&&G.patti&&paA('sangue'))m*=1.7;return m};
+const _dmgPA=dmg;dmg=function(e,a,src){if(G&&G.patti&&paA('gemelli')&&a>0)a*=R()*2;return _dmgPA.call(this,e,a,src)};
+const _addCoinsPA=addCoins;addCoins=function(v){if(v>0&&paA('gemelli'))v=R()<.5?0:v*2;return _addCoinsPA(v)};
+const _drinkPA=drink;drink=function(k){if(paA('cinghiale'))return'Fener non vuole che tu beva. Hai giurato.';const r=_drinkPA.apply(this,arguments);if(paA('guaritrice'))Z.paMp=P.mp;return r};
+const _hurtPlayerPA=hurtPlayer;hurtPlayer=function(d,who){if(!G||!G.patti||!G.patti.a.length)return _hurtPlayerPA.apply(this,arguments);
+ if(paA('dormiente')&&(Z.paFermo||0)>=1)d*=.5;const prima=P.hp;const r=_hurtPlayerPA.call(this,d,who);const perso=prima-P.hp;
+ if(perso>0){if(paA('cinghiale')){let t=null,td=36;for(const e of ents)if(e.team==='e'&&!e.dead){const q=dist(e,P);if(q<td){td=q;t=e}}if(t){dmg(t,perso,'spine');ftext(t.x,t.y-14,'Fener','#ff9060',8)}}
+  if(paA('ombra')&&!P.dead&&time-(Z.paOmbra==null?-99:Z.paOmbra)>6){Z.paOmbra=time;P.invis=Math.max(P.invis||0,1.5);puff(P.x,P.y,'#3a3050',14)}}return r};
+const _travelToPA=travelTo;travelTo=function(p){if(paA('dormiente')){say([['Burn','La terra trattiene i tuoi piedi. Hai giurato di camminarla.']]);return}return _travelToPA.apply(this,arguments)};
+const _drawMapPA=drawMap;drawMap=function(){_drawMapPA();const c=$('mapc');if(!c||!paA('veggente'))return;const g=c.getContext('2d');g.fillStyle='#050408';g.fillRect(0,0,c.width,c.height);
+ g.fillStyle='#c9a0ff';g.font='24px Silkscreen,monospace';g.textAlign='center';g.fillText('La Regina dei Sogni ti ha preso gli occhi del mondo.',c.width/2,c.height/2);g.textAlign='left'};
+
+/* ---------- dove si leggono, e come si rompono ---------- */
+function paHTML(rompi){const S=PAS();if(!S||!S.a.length)return'';return S.a.map(id=>'<div class="cb"><b style="color:#c9a0ff">'+PA[id][0]+'</b> <small style="color:#9a90a8">con '+PA[id][1]+'</small><br>'+PA[id][2]+
+ (rompi?'<br><button class="btn" data-parompi="'+id+'" style="margin-top:6px">Rompi il patto (costa '+PA_ROTTURA[S.prezzo[id]||'vita'][0]+')</button>':'')+'</div>').join('')}
+if(typeof pnHTML==='function'){const _pnHTMLPA=pnHTML;pnHTML=function(){let h=_pnHTMLPA();const S=G&&G.patti;if(!S||!S.a.length)return h;const i=h.lastIndexOf('</div>');
+ return h.slice(0,i)+pnRiquadro('I tuoi patti',S.a.map(id=>'<b style="color:#c9a0ff">'+PA[id][0]+'</b>: '+PA[id][2]).join('<br>'),pnBottone('d','Romperne uno'))+h.slice(i)}}
+const _renderMenuPA=renderMenu;renderMenu=function(){_renderMenuPA();const b=$('mbody');if(!b||!G)return;
+ if(mTab==='d'&&G.patti&&G.patti.a.length)b.insertAdjacentHTML('afterbegin','<h3>Patti</h3>'+paHTML(true));
+ if(mTab==='diario'&&META&&META.patti){const vis=Object.keys(PA).filter(k=>META.patti[k]);b.insertAdjacentHTML('beforeend','<h3>Patti conosciuti '+vis.length+'/'+Object.keys(PA).length+'</h3>'+vis.map(k=>'<div class="cb"><b style="color:#c9a0ff">'+PA[k][0]+'</b> <small>con '+PA[k][1]+'</small><br>'+PA[k][2]+'</div>').join(''))}};
+$('mbody').addEventListener('click',ev=>{const t=ev.target.closest('[data-parompi]');if(!t)return;ev.stopPropagation();const id=t.dataset.parompi;
+ if(Z.paConf!==id){Z.paConf=id;t.textContent='Sicuro? Tocca ancora per romperlo';return}Z.paConf=null;paRompi(id);renderMenu();$('mmsg').textContent='Hai rotto il '+PA[id][0]+'.'},true);
+
+window.__dbg=Object.assign(window.__dbg||{},{PAS,paA,paStringi,paRompi,paOffri,PA});
+
+</script>
+<script>
+/* Il Sussurro di Pale: forme.js
+   Magie con una seconda forma (scelte di Giacomo: tenere premuto, dal grado III, un uso diverso).
+   - Ogni warren degli otto, arrivato al grado III, ha una seconda forma (F2): stesso elemento, ruolo
+     opposto (Telas da dardo a muro di fuoco, Serc da fulmine a tempesta su di te, Meanas da passo a
+     ombra che combatte al posto tuo, e così via).
+   - Si lancia tenendo premuto il bottone del warren per F2_TIENI secondi e rilasciando (un anello si
+     riempie sul bottone); un tocco breve resta la forma normale. Da tastiera: Maiuscolo + numero.
+     Finché il warren non ha la seconda forma, il bottone risponde subito come prima.
+   - La seconda forma passa da cast(), quindi paga potere e caos, cresce il warren e porta con sé glifi,
+     stranezze ed elementi; costa F2_COSTO volte di più e ha una ricarica sua (cds2), lunga F2_RICARICA
+     volte quella normale, mostrata sul bottone con un arco viola.
+   - Nel Grimorio la pagina del warren dice qual è la sua seconda forma e da quando si usa.
+   Stato: cds2 (ricariche della seconda forma, non si salvano), G.flags.f2visto per l'avviso. */
+
+const F2_TIENI=.45,F2_COSTO=1.6,F2_RICARICA=2.2,F2_GRADO=3;
+const F2={
+ telas:['Muro di fuoco','Un muro di fiamme davanti a te, di traverso: chi lo attraversa brucia.'],
+ serc:['Tempesta su di te','Per tre secondi i fulmini cadono da soli sui nemici attorno a te.'],
+ meanas:['Ombra che combatte','Invece di scattare, lasci dove miri un’ombra di te che colpisce per cinque secondi.'],
+ rashan:['Velo di tenebra','La tenebra ti avvolge: sei invisibile per tre secondi, e chi ti sta vicino è rallentato.'],
+ driss:['Muraglia','Cinque pilastri ti circondano e attirano i colpi; chi ti è vicino resta radicato.'],
+ thyr:['Sole caduto','Dove miri cade un colpo di luce, dopo un istante: grande, lento, devastante.'],
+ denul:['Scudo dei tuoi','Uno scudo per te e una cura forte per mercenari, adepti e servi.'],
+ hood:['Esercito dei morti','Tre servi d’ossa si alzano attorno a te e combattono per dieci secondi.']};
+const FORMA2={
+ telas(a){const an=Math.atan2(a.y,a.x),cx=P.x+Math.cos(an)*46,cy=P.y+Math.sin(an)*46,px=-Math.sin(an),py=Math.cos(an);
+  for(let i=-3;i<=3;i++){const x=cx+px*i*11,y=cy+py*i*11;if(solidAt(x,y,2))continue;areas.push({x,y,r:9,life:4,kind:'lava'});later(.05*Math.abs(i),()=>puff(x,y,'#ff7a2f',5))}},
+ serc(){for(let i=0;i<8;i++)later(i*.38,()=>{if(state!=='play'||!P)return;const c=ents.filter(e=>e.team==='e'&&!e.dead&&dist(e,P)<130&&visibleE(e));if(!c.length)return;const e=pick(c);
+  fx.push({k:'bolt',x1:e.x,y1:e.y-60,x2:e.x,y2:e.y,life:.16});dmg(e,11*pw(),'serc');e.st.shock=3})},
+ meanas(a){const t=a.t,q=t?near(t.x-a.x*16,t.y-a.y*16,10):near(P.x+a.x*60,P.y+a.y*60,10);
+  ents.push({type:'decoy',def:{spr:'hero',r:5,n:'Ombra'},pal:heroPal(),ai:'decoy',team:'a',decoy:1,hp:40,mhp:40,life:5,x:q[0],y:q[1],r:5,st:{},face:P.face,cd:.2,anim:0,aff:[],shoot:1});puff(q[0],q[1],'#a98be6',14)},
+ rashan(){later(.02,()=>{P.invis=Math.max(P.invis||0,3)});  // cast() toglie l'invisibilità dopo ogni magia: la si rimette subito dopo
+ areas.push({x:P.x,y:P.y,r:46,life:3,kind:'dark'});for(const e of ents)if(e.team==='e'&&!e.dead&&dist(e,P)<70)e.st.slow=Math.max(e.st.slow||0,3);puff(P.x,P.y,'#7650c0',20)},
+ driss(){for(let i=0;i<5;i++){const an=i/5*6.283,x=P.x+Math.cos(an)*34,y=P.y+Math.sin(an)*34;if(solidAt(x,y,5))continue;
+   ents.push({type:'pillar',def:{n:'Pilastro',r:6},ai:'decoy',team:'a',decoy:1,pillar:1,hp:80,mhp:80,life:7,x,y,r:6,st:{},face:1,cd:9,anim:0,aff:[]})}
+  for(const e of ents)if(e.team==='e'&&!e.dead&&dist(e,P)<70)e.st.root=Math.max(e.st.root||0,2);shake=Math.max(shake,3)},
+ thyr(a){const t=a.t,x=t?t.x:P.x+a.x*90,y=t?t.y:P.y+a.y*90;warn(x,y,48,.8,()=>{boom(x,y,48,40*pw(),'#fff2a8','thyr');for(let s=0;s<3;s++)reveal(x,y,4)},'#fff2a8')},
+ denul(){P.shield=Math.max(P.shield||0,40);for(const e of ents)if(e.team==='a'&&!e.dead&&!e.decoy&&e.mhp){e.hp=Math.min(e.mhp,e.hp+e.mhp*.6);puff(e.x,e.y,'#7ee0a0',8)}for(let i=0;i<16;i++)part(P.x,P.y,'#7ee0a0',40)},
+ hood(){for(let i=0;i<3;i++){const q=near(P.x+rnd(-26,26),P.y+rnd(-26,26),14);
+  ents.push({type:'servo',def:ED.scheletro,pal:null,ai:'thrall',team:'a',thr:1,x:q[0],y:q[1],r:5,hp:50,mhp:50,st:{},face:P.face,cd:0,life:10,tdmg:9*pw(),spd:60,anim:0,aff:[]});puff(q[0],q[1],'#9fb3a8',10)}}};
+let cds2={};
+function f2Pronta(id){return!!(id&&FORMA2[id]&&VIA[id]&&typeof grade==='function'&&grade(id)>=F2_GRADO)}
+// la seconda forma passa da cast(): costo e ricarica diversi, la funzione dell'incantesimo scambiata per un attimo
+function cast2(slot){if(state!=='play'||!G)return;const id=G.eq[slot];if(!f2Pronta(id))return cast(slot);
+ if(cds2[id]>0){ftext(P.x,P.y-16,F2[id][0]+': '+Math.ceil(cds2[id])+'s','#c9a0ff',9);return}
+ const w=W[id],c0=w.cost,d0=w.cd,s0=SPELL[id],cn=cds[id],prima=lastCast[id];
+ w.cost=c0*F2_COSTO;w.cd=d0*F2_RICARICA;SPELL[id]=FORMA2[id];cds[id]=0;
+ try{cast(slot)}finally{w.cost=c0;w.cd=d0;SPELL[id]=s0}
+ if(lastCast[id]!==prima){cds2[id]=cds[id];ftext(P.x,P.y-30,F2[id][0],w.col,10)}cds[id]=cn}
+
+/* ---------- comandi: tenere premuto, o Maiuscolo + numero ---------- */
+document.head.insertAdjacentHTML('beforeend','<style>.sb.carica{box-shadow:0 0 0 3px #c9a0ff66,0 0 12px -2px var(--wc,#000) inset}.sb.pronta{box-shadow:0 0 0 4px #c9a0ff,0 0 18px #c9a0ff,0 0 12px -2px var(--wc,#000) inset}.sb .f2{position:absolute;left:50%;bottom:-3px;transform:translateX(-50%);font:8px Silkscreen,monospace;color:#c9a0ff;text-shadow:0 1px 0 #000;pointer-events:none}</style>');
+let f2T=null;
+document.addEventListener('pointerdown',e=>{const bt=e.target.closest&&e.target.closest('.sb');if(!bt||state!=='play'||!G)return;const slot=+bt.id.slice(1);if(isNaN(slot)||!f2Pronta(G.eq[slot]))return;
+ e.preventDefault();e.stopPropagation();f2T={slot,t0:performance.now(),id:e.pointerId,bt};bt.classList.add('carica');setTimeout(()=>{if(f2T&&f2T.bt===bt)bt.classList.add('pronta')},F2_TIENI*1000)},true);
+const f2Fine=e=>{if(!f2T||e.pointerId!==f2T.id)return;const t=f2T;f2T=null;t.bt.classList.remove('carica','pronta');if(state!=='play')return;
+ if((performance.now()-t.t0)/1000>=F2_TIENI)cast2(t.slot);else cast(t.slot)};
+document.addEventListener('pointerup',f2Fine,true);document.addEventListener('pointercancel',f2Fine,true);
+addEventListener('keydown',e=>{if(!e.shiftKey||e.repeat||state!=='play')return;const n=['Digit1','Digit2','Digit3','Digit4'].indexOf(e.code);if(n<0)return;e.stopPropagation();e.preventDefault();cast2(n)},true);
+
+/* ---------- ricarica, avviso, bottoni ---------- */
+const _updateF2=update;update=function(dt){_updateF2(dt);if(!G||!P||state==='title')return;for(const k in cds2)if(cds2[k]>0)cds2[k]-=dt;
+ if(state==='play'&&!G.flags.f2visto){const w=(G.eq||[]).find(f2Pronta);if(w){G.flags.f2visto=1;banner('Seconda forma: '+F2[w][0],'Tieni premuto il bottone di '+W[w].n+' e rilascia');logR(W[w].n+' ha una seconda forma: '+F2[w][0]+'. '+F2[w][1]+' Tieni premuto il bottone e rilascia (da tastiera: Maiuscolo e il numero).','#c9a0ff')}}
+ Z.f2T=(Z.f2T||0)-dt;if(Z.f2T>0)return;Z.f2T=.2;
+ for(let i=0;i<4;i++){const bt=$('s'+i);if(!bt)continue;const id=G.eq[i];let m=bt.querySelector('.f2');const ok=f2Pronta(id);
+  if(!ok){if(m)m.remove();continue}if(!m){m=document.createElement('span');m.className='f2';bt.appendChild(m)}const c=cds2[id]>0?Math.ceil(cds2[id]):0;const t=c?'◆ '+c:'◆';if(m.textContent!==t)m.textContent=t}};
+
+/* ---------- Grimorio: la seconda forma nella pagina del warren ---------- */
+if(typeof abAlbero==='function'){const _abAlberoF2=abAlbero;abAlbero=function(w){let h=_abAlberoF2(w);if(!F2[w])return h;const ok=f2Pronta(w);
+ return'<div style="margin:6px 0 8px;padding:6px 8px;border:1px '+(ok?'solid #c9a0ff':'dashed #4a4058')+';border-radius:8px"><b style="color:#c9a0ff">Seconda forma: '+F2[w][0]+'</b> <small style="color:#9a90a8">'+(ok?'tieni premuto il bottone':'dal grado III')+'</small><div style="font-size:12px;color:#b8acc8;margin-top:2px">'+F2[w][1]+' Costa '+Math.round(F2_COSTO*10)/10+' volte il normale, con una ricarica sua.</div></div>'+h}}
+
+window.__dbg=Object.assign(window.__dbg||{},{cast2,f2Pronta,F2,FORMA2,cds2:()=>cds2});
+
+</script>
+<script>
+/* Il Sussurro di Pale: origini.js
+   Origini diverse davvero (scelte di Giacomo: dove parti e chi ti ama, una storia personale, una
+   regola sua, le 12 origini di oggi rese diverse).
+   - OR[origine]: la terra dove parti (bioma; se nel mondo non c'è, parti come prima), le relazioni con
+     le fazioni (si sommano a quelle di partenza), una regola per tutta la vita (vantaggio e difetto),
+     e una storia personale in tre capitoli con un nemico tutto suo.
+   - I capitoli arrivano col passare dei giorni (giorno 2, 5, 9, e mai prima che il precedente sia
+     chiuso). Ognuno è un luogo segnato sulla mappa con una stella: un incontro (una scelta), uno scontro
+     (una squadra con un capo dal nome) o il nemico finale (un boss con un nome). Premi e conseguenze
+     in un piccolo linguaggio (orEffetti).
+   - Panoramica e Personaggio mostrano la regola e il capitolo in corso; la scelta dell'origine dice
+     dove parti e la regola.
+   Stato in G.storia da ST(); i salvataggi vecchi non vengono spostati (G.flags.orStart). */
+
+const OR={
+ dis:{b:0,fz:{impero:-25},r:['Addestrato nel cadre','Reclutare mercenari costa il 30% in meno. Ma sei un disertore: la Caccia sale il 25% più in fretta.'],
+  nem:'il mago di cadre Ostrell',c:[
+  {g:2,k:'incontro',t:'Una lettera dal cadre',x:['Un corriere imperiale ti aspetta al bivio. Ha una lettera con il sigillo del tuo vecchio cadre.','“Il mago Ostrell ti offre il perdono, se torni. Se non torni, verrà lui.”'],
+   s:[['Brucia la lettera',[['caccia',10],['fz','impero',-10]],'La cenere vola via. Ostrell lo saprà.'],['Rispondi che tornerai',[['caccia',-20],['fz','impero',15]],'Il corriere sorride. Non ci crede neanche lui.'],['Paga il corriere perché taccia (30)',[['monete',-30],['caccia',-10]],'Prende le monete e dimentica la tua faccia.',30]]},
+  {g:5,k:'scontro',t:'La squadra di recupero',x:['Li riconosci da lontano: le divise del tuo vecchio cadre.'],sq:{soldato:3,balestriere:1},capo:['cecchino','Kessa Occhio Fermo'],p:[['monete',50],['fz','impero',-10]]},
+  {g:9,k:'boss',t:'Il tuo vecchio comandante',x:['Ostrell è venuto di persona. Ha l’aria stanca di chi ha già bruciato troppi disertori.'],boss:['capitano','Il mago di cadre Ostrell'],p:[['reliquia'],['fama',8]]}]},
+ lad:{b:6,fz:{gilda:20,darujhistan:-15},r:['Mani leste','I forzieri ti danno la metà in più di monete. Ma hai un volto noto: la Guardia ti ferma già con la Caccia a 30.'],
+  nem:'l’Esattore della Gilda',c:[
+  {g:2,k:'incontro',t:'Il debito',x:['Un ragazzino ti tira la manica. “La Gilda dice che le devi centoventi monete. Dice anche che non dimentica.”'],
+   s:[['Paga quello che puoi',[['paga',120],['fz','gilda',20]],'Il ragazzino conta le monete e scompare tra la folla.'],['Prometti che pagherai',[['fz','gilda',-5]],'“Le promesse non si mangiano”, dice, e se ne va.'],['Ridigli in faccia',[['fz','gilda',-20]],'Il ragazzino non ride. Corre via.']]},
+  {g:5,k:'scontro',t:'Gli esattori',x:['Tre ombre ti aspettano dove la strada si stringe.'],sq:{assassino:3},capo:['assassino','Bassa Mano'],p:[['monete',70]]},
+  {g:9,k:'boss',t:'Il conto finale',x:['Il Contabile della Gilda non manda più nessuno. Viene a riscuotere di persona.'],boss:['maestro','Il Contabile della Gilda'],p:[['reliquia'],['fz','gilda',25],['fama',6]]}]},
+ aco:{b:0,fz:{},r:['Il tocco di Hood','Ogni uccisione ti cura un poco. Ma le fiale di guarigione ti curano la metà.'],
+  nem:'la Mano Grigia',c:[
+  {g:2,k:'incontro',t:'Il morto che parla',x:['Un cadavere sul ciglio della strada apre gli occhi. Parla con una voce che conosci troppo bene.','“Hai preso dal Cancello quello che non era tuo. Restituiscilo.”'],
+   s:[['Restituisci un pezzo di vita',[['vita',-10],['caccia',-20]],'Senti freddo, poi niente. Il morto torna morto.'],['Rifiuta',[['fede',10]],'Il morto ride. “Allora verranno i grigi.”']]},
+  {g:5,k:'scontro',t:'I sacerdoti grigi',x:['Uomini in grigio, con le mani sporche di terra di tomba.'],sq:{negromante:2,scheletro:3},capo:['negromante','Fratello Cenere'],p:[['segreti',3],['fede',10]]},
+  {g:9,k:'boss',t:'La Mano Grigia',x:['La Mano Grigia di Hood non ha volto. Solo dita, e un nome che hai rinnegato.'],boss:['guardiano','La Mano Grigia'],p:[['reliquia'],['vita',15]]}]},
+ sci:{b:1,fz:{rhivi:35,impero:-20},r:['Amico degli spiriti','I lupi non ti attaccano. Ma nei villaggi sei uno straniero: i mercanti chiedono il 20% in più.'],
+  nem:'lo spirito del Grande Orso',c:[
+  {g:2,k:'incontro',t:'Gli anziani',x:['Gli anziani del clan ti aspettano attorno al fuoco. Non hai finito la prova, anni fa. Vogliono sapere perché.'],
+   s:[['Accetta di finire la prova',[['fz','rhivi',15]],'Annuiscono. Lo spirito che non hai legato ti cerca ancora.'],['Rifiuta',[['fz','rhivi',-15],['segreti',2]],'Ti voltano le spalle. Ma uno di loro ti lascia una pietra incisa.']]},
+  {g:5,k:'scontro',t:'Il clan rivale',x:['Predoni con i colori di un clan nemico. Sanno chi sei.'],sq:{predone:3,arciere:2},capo:['barghast','Dente Rotto'],p:[['fz','rhivi',15],['monete',40]]},
+  {g:9,k:'boss',t:'Lo spirito che non hai legato',x:['L’aria si fa pesante e odora di pelliccia bagnata. Lo spirito ti ha trovato.'],boss:['vecchioorso','Lo spirito del Grande Orso'],p:[['dono'],['fz','rhivi',20]]}]},
+ stu:{b:6,fz:{darujhistan:15,cabal:-10},r:['Studioso','Le ricerche al covo durano la metà. Ma sei gracile: 15 di vita massima in meno.'],
+  nem:'Maestro Ilvan',c:[
+  {g:2,k:'incontro',t:'Le note rubate',x:['Il tuo quaderno di studi è sparito. Al suo posto, un biglietto: “Grazie del lavoro. I.”'],
+   s:[['Segui le tracce',[['caccia',5]],'Ilvan non è mai stato bravo a nascondersi.'],['Ricomincia da capo',[['segreti',3]],'Riscrivi a memoria. Qualcosa lo capisci meglio di prima.']]},
+  {g:5,k:'scontro',t:'Gli apprendisti di Ilvan',x:['Apprendisti con i tuoi appunti in mano. Li stanno già usando contro di te.'],sq:{cabalista:2,predone:2},capo:['cabalista','Il primo apprendista'],p:[['segreti',4]]},
+  {g:9,k:'boss',t:'Maestro Ilvan',x:['Ilvan ha letto tutto quello che hai scritto. Ha imparato le tue magie meglio di te.'],boss:['arcimago','Maestro Ilvan'],p:[['reliquia'],['segreti',6]]}]},
+ mez:{b:5,fz:{cabal:10},r:['Sangue Tiste','Di notte fai il 20% di danni in più. Di giorno il 10% in meno.'],
+  nem:'la Lama di Notte',c:[
+  {g:2,k:'incontro',t:'Il sangue chiama',x:['Un’ombra alta ti si ferma davanti. Ha i tuoi occhi.','“Il tuo sangue è per metà nostro. Vieni, o ti verremo a prendere.”'],
+   s:[['Accetta il richiamo',[['vita',10],['caccia',10]],'Senti qualcosa di antico svegliarsi nelle vene.'],['Rifiuta',[['fama',3]],'L’ombra china il capo. “Allora manderò le Lame.”']]},
+  {g:5,k:'scontro',t:'Le Lame',x:['Spade nere che non riflettono la luce.'],sq:{tiste:2,ombra:3},capo:['tiste','Lama di Notte'],p:[['monete',50],['segreti',2]]},
+  {g:9,k:'boss',t:'Il custode del sangue',x:['Viene dalla Luna caduta, e porta il freddo dello spazio tra le stelle.'],boss:['demone','Il custode del sangue'],p:[['reliquia'],['dono']]}]},
+ bri:{b:0,fz:{impero:-20,rhivi:15},r:['Veterano','20 di vita massima in più, e i mercenari ti stimano di più ogni giorno. Ma la guerra ti segue: la Caccia non scende mai sotto 15.'],
+  nem:'il capitano Hessel',c:[
+  {g:2,k:'incontro',t:'Un vecchio compagno',x:['Un marine ferito, con la spilla bruciata dei tuoi. “Mi cercano. Aiutami, per quello che eravamo.”'],
+   s:[['Nascondilo al covo',[['merc'],['caccia',10]],'Ti stringe il braccio. Da oggi combatte per te.'],['Mandalo via',[],'Ti guarda come si guarda un estraneo.'],['Consegnalo all’Impero',[['monete',60],['fz','impero',20],['fama',-5]],'Le monete pesano più del previsto.']]},
+  {g:5,k:'scontro',t:'La pattuglia',x:['Una pattuglia imperiale con l’elenco dei disertori. Il tuo nome è il terzo.'],sq:{soldato:3,cecchino:1},capo:['soldato','Sergente Varo'],p:[['monete',50],['materiali',8]]},
+  {g:9,k:'boss',t:'Il capitano Hessel',x:['Hessel ha dato la caccia ai tuoi compagni per due anni. Ora è il tuo turno.'],boss:['capitano','Il capitano Hessel'],p:[['reliquia'],['fama',8]]}]},
+ sac:{b:1,fz:{darujhistan:10},r:['Grazia caduta','Le cure ti guariscono il 30% in più. Ma Soliel ti ha voltato le spalle: la fede rende la metà.'],
+  nem:'la Madre della Febbre',c:[
+  {g:2,k:'incontro',t:'Il villaggio malato',x:['Un villaggio con le porte segnate di calce. Dentro, tossiscono. Qualcuno ti riconosce la veste.'],
+   s:[['Cura i malati (20 monete di erbe)',[['monete',-20],['fede',20],['fama',4]],'Lavori fino all’alba. Qualcuno sopravvive grazie a te.',20],['Passa oltre',[['caccia',-5]],'Le porte segnate ti guardano andare via.']]},
+  {g:5,k:'scontro',t:'Gli untori',x:['Sacerdoti che spargono la febbre come altri spargono il grano.'],sq:{sacerdote:2,predone:2},capo:['sacerdote','L’Untore'],p:[['fede',15],['monete',40]]},
+  {g:9,k:'boss',t:'La Madre della Febbre',x:['Da sotto terra sale qualcosa che ha fame di malati.'],boss:['reginaragni','La Madre della Febbre'],p:[['vita',15],['fede',30]]}]},
+ gil:{b:6,fz:{gilda:30,cabal:-15},r:['Lama nell’ombra','Il primo colpo su un nemico che non ti ha visto fa il doppio. Ma la Gilda vuole la sua decima: ogni alba prende il 5% delle tue monete.'],
+  nem:'il Maestro senza volto',c:[
+  {g:2,k:'incontro',t:'Un contratto',x:['Un biglietto piegato in quattro. Un nome, una cifra, una scadenza. La Gilda ti mette alla prova.'],
+   s:[['Accetta il contratto',[['monete',80],['fz','gilda',15],['caccia',15]],'Il lavoro è fatto prima dell’alba.'],['Rifiuta',[['fz','gilda',-20]],'La Gilda non ama chi rifiuta.']]},
+  {g:5,k:'scontro',t:'La Vedova',x:['Una rivale della Gilda vuole il tuo posto, e la tua gola.'],sq:{assassino:3},capo:['assassino','La Vedova'],p:[['monete',60],['fz','gilda',10]]},
+  {g:9,k:'boss',t:'Il Maestro senza volto',x:['Il Maestro ha deciso che sai troppo.'],boss:['maestro','Il Maestro senza volto'],p:[['reliquia'],['fz','gilda',25]]}]},
+ neg:{b:0,fz:{darujhistan:-15},r:['Ossa obbedienti','Ogni boss che uccidi si rialza al tuo servizio per venti secondi. Ma odori di tomba: i mercanti chiedono il 20% in più.'],
+  nem:'Ossobianco, la tua creatura',c:[
+  {g:2,k:'incontro',t:'Qualcosa ti segue',x:['Da giorni, di notte, senti passi d’osso dietro di te. Stanotte si fermano.','Una voce secca: “Padre. Mi hai lasciato a metà.”'],
+   s:[['Affrontalo',[['fama',3]],'Le ossa si allontanano. Torneranno.'],['Spezza il legame (20 fede)',[['fede',-20],['caccia',-10]],'Senti un filo che si strappa. Non del tutto.',0,'fede',20]]},
+  {g:5,k:'scontro',t:'Il tuo vecchio maestro',x:['Il negromante che ti ha insegnato tutto vuole indietro i suoi segreti.'],sq:{scheletro:4,negromante:1},capo:['negromante','Maestro Grael'],p:[['segreti',4]]},
+  {g:9,k:'boss',t:'Ossobianco',x:['La tua creatura è cresciuta. Ha imparato da sola quello che non le hai insegnato.'],boss:['ossaio','Ossobianco, la tua creatura'],p:[['dono'],['reliquia']]}]},
+ cab:{b:6,fz:{cabal:30,gilda:-15},r:['Allievo del Cabal','Ogni alba ti porta un segreto. Ma il caos sale il 15% più in fretta.'],
+  nem:'l’Arcimago che ti ha cacciato',c:[
+  {g:2,k:'incontro',t:'La prova del Cabal',x:['Un uomo grasso con un sorriso gentile ti offre un dolce. Sotto il dolce, un sigillo del Cabal: una prova.'],
+   s:[['Accetta la prova',[['fz','cabal',15]],'Il sorriso si allarga. “Vedremo.”'],['Rifiuta',[['fz','cabal',-15],['segreti',2]],'“Peccato”, dice, e ti lascia il dolce.']]},
+  {g:5,k:'scontro',t:'L’apprendista rivale',x:['Un altro apprendista ha ricevuto la stessa prova. Ne resterà uno.'],sq:{cabalista:3},capo:['cabalista','L’apprendista rivale'],p:[['segreti',4],['fz','cabal',10]]},
+  {g:9,k:'boss',t:'L’Arcimago',x:['L’Arcimago che ti ha cacciato dal Cabal ha saputo che sei ancora vivo.'],boss:['arcimago','L’Arcimago che ti ha cacciato'],p:[['reliquia'],['segreti',6]]}]},
+ mor:{b:5,fz:{moranth:30,rhivi:-15},r:['Occhio da mercante','I mercanti ti pagano il 30% in più quando vendi. Ma non sei nato per la mischia: subisci il 10% di danni in più.'],
+  nem:'il Capoclan dei razziatori',c:[
+  {g:2,k:'incontro',t:'Il carico perduto',x:['Il tuo ultimo carico non è mai arrivato. Un carrettiere giura di aver visto i razziatori.'],
+   s:[['Giura di riprenderlo',[['fama',2]],'Il carrettiere ti indica le colline.'],['Lascialo perdere',[['monete',30]],'Vendi i diritti sul carico a uno sciocco.']]},
+  {g:5,k:'scontro',t:'Il ricettatore',x:['Il tuo carico, in vendita, a metà prezzo.'],sq:{predone:3,arciere:2},capo:['predone','Il Ricettatore'],p:[['monete',90],['materiali',15]]},
+  {g:9,k:'boss',t:'Il Capoclan',x:['Il capo dei razziatori ha saputo chi ha ucciso il suo ricettatore.'],boss:['trellcapo','Il Capoclan dei razziatori'],p:[['fz','moranth',25],['reliquia']]}]}};
+const OR_GIORNI=[2,5,9],OR_VICINO=60;
+
+function ST(){if(!G)return null;if(!G.storia)G.storia={c:0,att:null,fatti:[]};return G.storia}
+function orInfo(){return G&&OR[G.origin]?OR[G.origin]:null}
+function orR(id){return!!(G&&G.origin===id)&&!window.ST_NO}
+// window.ST_NO: i test che non riguardano origini e storie le spengono (partenza, regole e capitoli cambierebbero a caso)
+function orSpento(){return!!window.ST_NO||(window.SIM&&SIM.attivo)||(typeof ascSim==='function'&&ascSim())}
+
+/* ---------- premi e conseguenze ---------- */
+function orEffetti(L){const out=[];for(const e of L||[]){const k=e[0];
+ if(k==='monete'){if(e[1]>0)out.push('+'+gain('monete',e[1])+' monete');else{G.coins=Math.max(0,G.coins+e[1]);out.push(e[1]+' monete')}}
+ if(k==='paga'){const v=Math.min(G.coins,e[1]);G.coins-=v;out.push('-'+v+' monete')}
+ if(k==='fz'&&typeof fzRel==='function'&&FZS()){fzRel(e[1],e[2]);out.push(FZ[e[1]].n+(e[2]>0?' +':' ')+e[2])}
+ if(k==='caccia'){addHunt(e[1]);out.push('Caccia '+(e[1]>0?'+':'')+e[1])}
+ if(k==='fede'){if(e[1]>0)gain('fede',e[1]);else G.res.fede=Math.max(0,(G.res.fede||0)+e[1]);out.push((e[1]>0?'+':'')+e[1]+' fede')}
+ if(k==='segreti'){gain('segreti',e[1]);out.push('+'+e[1]+' segreti')}
+ if(k==='materiali'){gain('materiali',e[1]);out.push('+'+e[1]+' materiali')}
+ if(k==='vita'){G.mhpBonus=(G.mhpBonus||0)+e[1];recalc();P.hp=Math.min(P.mhp,Math.max(1,P.hp+Math.max(0,e[1])));out.push((e[1]>0?'+':'')+e[1]+' vita massima')}
+ if(k==='fama'&&typeof ascFama==='function'){ascFama(e[1]);out.push((e[1]>0?'+':'')+e[1]+' fama')}
+ if(k==='dono'){G.picks++;out.push('un dono')}
+ if(k==='reliquia'){const c=RK.filter(r=>!REL[r].curse&&!G.rel.includes(r)&&!G.bag.includes(r));if(c.length){const r=pick(c);G.bag.push(r);G.relId[r]=1;out.push(REL[r].n)}}
+ if(k==='merc'){const m=newMerc(1);m.status='covo';G.mercs.push(m);out.push(mName(m)+' si unisce a te')}}
+ return out}
+
+/* ---------- capitoli ---------- */
+function orLuogo(){const d0=26+R()*20;for(let k=0;k<60;k++){const an=R()*6.283,x=P.x+Math.cos(an)*d0*T,y=P.y+Math.sin(an)*d0*T;if(x<3*T||y<3*T||x>(WW-3)*T||y>(WH-3)*T)continue;
+  const bi=biomeAt(x,y);if(bi===3||bi===9)continue;if(solidAt(x,y,7))continue;const q=near(x,y,20);return{x:q[0],y:q[1]}}const q=near(P.x+300,P.y,40);return{x:q[0],y:q[1]}}
+function orApri(){const S=ST(),I=orInfo();if(!I||S.att||S.c>=I.c.length)return;const C=I.c[S.c];const l=orLuogo();S.att={x:l.x,y:l.y,fase:0,dal:G.day};
+ banner('La tua storia: '+C.t,'Segnata sulla mappa con una stella');logR('La tua storia: '+C.t+'. Il luogo è segnato sulla mappa con una stella.','#ffd27a')}
+function orChiudi(testo,eff){const S=ST(),I=orInfo(),C=I.c[S.c];S.fatti.push(S.c);S.c++;S.att=null;const o=orEffetti(eff);
+ logR('La tua storia, '+C.t+': '+(testo?testo+' ':'')+(o.length?'('+o.join(', ')+')':''),'#ffd27a');if(S.c>=I.c.length){banner('La tua storia è compiuta',I.nem.charAt(0).toUpperCase()+I.nem.slice(1)+' non ti cercherà più');if(typeof ascFama==='function')ascFama(5)}saveRun()}
+function orArriva(){const S=ST(),I=orInfo(),C=I.c[S.c],a=S.att;a.fase=1;
+ if(C.k==='incontro'){const ch=C.s.map(s=>{const costo=s[3]||0,ris=s[4],qta=s[5]||0;const no=(costo&&G.coins<costo)||(ris&&(G.res[ris]||0)<qta);return[s[0],()=>orChiudi(s[2],s[1]),!no]});
+  say(C.x.map(t=>['La tua storia',t]).concat([{who:C.t,text:'Cosa fai?',ch}]));return}
+ const d=dangerAt(a.x,a.y);say(C.x.map(t=>['La tua storia',t]));
+ if(C.k==='scontro'){a.sq=[];for(const t in C.sq)for(let i=0;i<C.sq[t];i++){const q=near(a.x+rnd(-60,60),a.y+rnd(-60,60),30),e=spawnE(t,q[0],q[1],{d,aggro:1,noPort:1});e.storia=1}
+  const q=near(a.x,a.y,30),e=spawnE(C.capo[0],q[0],q[1],{d,aggro:1,elite:1,noPort:1});e.name=C.capo[1];e.storia=1;e.onDeath=()=>orChiudi('Hai abbattuto '+C.capo[1]+'. Il resto della squadra si disperde.',C.p);banner(C.t,'Uccidi '+C.capo[1])}
+ if(C.k==='boss'){const q=near(a.x,a.y,30),e=makeBoss(C.boss[0],q[0],q[1],{d:Math.max(d,2),noPort:1});e.name=C.boss[1];e.storia=1;e.onDeath=()=>orChiudi('Hai sconfitto '+C.boss[1]+'.',C.p);banner(C.t,C.boss[1]);sfx('rumble')}}
+const _updateOR=update;update=function(dt){_updateOR(dt);if(!G||!P||!WD||state!=='play'||orSpento())return;const S=ST(),I=orInfo();
+ if(!G.flags.orStart){G.flags.orStart=1;if(I&&G.day<=1&&!(G.kills>0))orPartenza(I)}
+ if(I&&!G.flags.orRel&&typeof FZS==='function'&&FZS()){G.flags.orRel=1;for(const f in I.fz)fzRel(f,I.fz[f])}
+ if(!I)return;
+ if(!S.att&&S.c<I.c.length&&G.day>=OR_GIORNI[S.c]&&!G.dg)orApri();
+ const a=S.att;if(a&&!a.fase&&!G.dg&&!DQ.length&&!ents.some(e=>e.isBoss&&!e.dead&&!e.storia&&dist(e,P)<350)&&Math.hypot(P.x-a.x,P.y-a.y)<OR_VICINO)orArriva();
+ // se il capo o il boss sparisce senza morire (caricamento, fuga), il capitolo si può riaprire
+ if(a&&a.fase&&I.c[S.c].k!=='incontro'&&!ents.some(e=>e.storia&&!e.dead&&e.onDeath)&&Math.hypot(P.x-a.x,P.y-a.y)>500)a.fase=0};
+function orPartenza(I){if(I.b===0)return;const V=WD.pois.filter(p=>p.type==='villaggio'&&p.biome===I.b);let x,y;
+ if(V.length){const v=pick(V);[x,y]=near(tc(v.x),tc(v.y)+40,40);PS(v.id).known=1}
+ else{for(let k=0;k<800;k++){const tx=6+Math.floor(R()*(WW-12)),ty=6+Math.floor(R()*(WH-12));if(M.b[ty*WW+tx]===I.b&&!solidAt(tc(tx),tc(ty),7)){[x,y]=near(tc(tx),tc(ty),20);break}}}
+ if(x==null)return;P.x=x;P.y=y;cam.fx=null;spawnEscorts();for(const e of ents)if(e.merc){const q=near(P.x,P.y,24);e.x=q[0];e.y=q[1]}}
+// la vita massima delle regole (Veterano +20, Studioso -15), una volta sola all'inizio della vita
+const _updateOR2=update;update=function(dt){_updateOR2(dt);if(!G||!P||state!=='play'||orSpento()||G.flags.orVita)return;G.flags.orVita=1;
+ if(G.day<=1&&!(G.kills>0)){if(orR('bri')){G.mhpBonus=(G.mhpBonus||0)+20;recalc();P.hp=P.mhp}if(orR('stu')){G.mhpLoss=(G.mhpLoss||0)+15;recalc();P.hp=P.mhp}}};
+
+/* ---------- le regole delle origini ---------- */
+const _refreshRecruitsOR=refreshRecruits;refreshRecruits=function(){_refreshRecruitsOR.apply(this,arguments);if(orR('dis')&&G)for(const m of G.recruits||[])m.hire=Math.round(m.hire*.7)};
+const _addHuntOR=addHunt;addHunt=function(v){if(v>0&&orR('dis'))v*=1.25;_addHuntOR(v);if(orR('bri')&&G.hunt<15)G.hunt=15};
+const _chestOpenOR=chestOpen;chestOpen=function(c){const c0=G.coins;const r=_chestOpenOR.apply(this,arguments);if(orR('lad')&&G.coins>c0)G.coins+=Math.round((G.coins-c0)*.5);return r};
+const _drinkOR=drink;drink=function(k){const h=P?P.hp:0;const r=_drinkOR.apply(this,arguments);if(orR('aco')&&k==='cura'&&P&&P.hp>h)P.hp=h+(P.hp-h)/2;return r};
+const _spawnEOR=spawnE;spawnE=function(type,x,y,o){const e=_spawnEOR.apply(this,arguments);if(e&&orR('sci')&&type==='lupo'&&o&&o.wand&&!e.isBoss){e.team='n';e.ai='neutral'}return e};
+const _priceOR=price;price=function(v){let r=_priceOR(v);if(orR('sci')||orR('neg'))r=Math.round(r*1.2);return r};
+const _resTimeOR=resTime;resTime=function(id){return _resTimeOR(id)*(orR('stu')?.5:1)};
+const _pwOR=pw;pw=function(){let m=_pwOR();if(G&&orR('mez'))m*=isNight()?1.2:.9;return m};
+const _healPOR=healP;healP=function(v){if(orR('sac')&&v>0)v*=1.3;return _healPOR(v)};
+const _gainOR=gain;gain=function(k,n){if(k==='fede'&&n>0&&orR('sac'))n*=.5;return _gainOR(k,n)};
+const _dmgOR=dmg;dmg=function(e,a,src){if(orR('gil')&&e&&e.team==='e'&&!e.aggro&&!e.isBoss&&W[src])a*=2;return _dmgOR.call(this,e,a,src)};
+const _killOR=kill;kill=function(e,src){const boss=e&&e.isBoss&&!e.dead;const r=_killOR.apply(this,arguments);
+ if(boss&&orR('neg')&&P&&!G.dg){const q=near(e.x,e.y,16);ents.push({type:'servo',def:e.def,pal:e.pal,ai:'thrall',team:'a',thr:1,x:q[0],y:q[1],r:e.r,hp:120,mhp:120,st:{},face:1,cd:0,life:20,tdmg:16*pw(),spd:55,anim:0,aff:[],scale:(e.scale||1)*.8});banner('Si rialza per te',eName(e))}return r};
+const _addChaosOR=addChaos;addChaos=function(v){if(v>0&&orR('cab'))v*=1.15;return _addChaosOR(v)};
+if(typeof cmPrezzo==='function'){const _cmPrezzoOR=cmPrezzo;cmPrezzo=function(){let r=_cmPrezzoOR.apply(this,arguments);if(orR('mor'))r=Math.round(r*1.3);return r}}
+const _hurtPlayerOR=hurtPlayer;hurtPlayer=function(d,who){if(orR('mor'))d*=1.1;return _hurtPlayerOR.call(this,d,who)};
+const _dailyTickOR=dailyTick;dailyTick=function(){const r=_dailyTickOR.apply(this,arguments);if(!G||orSpento())return r;
+ if(orR('gil')&&G.coins>0){const t=Math.ceil(G.coins*.05);G.coins-=t;logR('La Gilda prende la sua decima: '+t+' monete.','#b0b0b8')}
+ if(orR('cab'))gain('segreti',1);
+ if(orR('bri'))for(const m of G.mercs||[])if(m.status!=='dead'&&m.status!=='gone')m.morale=Math.min(100,m.morale+2);return r};
+// la Guardia riconosce il ladro
+const _updateOR3=update;update=function(dt){_updateOR3(dt);if(!G||!P||state!=='play'||!orR('lad')||G.hunt<30)return;Z.orG=(Z.orG||0)-dt;if(Z.orG>0)return;Z.orG=.5;
+ for(const e of ents)if(e.type==='guardia'&&e.team==='n'&&!e.dead&&dist(e,P)<140)provoke(e)};
+
+/* ---------- mappa, Panoramica, Personaggio, scelta dell'origine ---------- */
+const _drawMapOR=drawMap;drawMap=function(){_drawMapOR();const c=$('mapc'),S=G&&G.storia;if(!c||!S||!S.att||G.dg||(typeof paA==='function'&&paA('veggente')))return;const g=c.getContext('2d'),s=3,X=S.att.x/T*s,Y=S.att.y/T*s;
+ g.fillStyle='#000';g.beginPath();for(let i=0;i<10;i++){const r=i%2?4:10,an=-Math.PI/2+i*Math.PI/5;g.lineTo(X+Math.cos(an)*r,Y+Math.sin(an)*r)}g.closePath();g.fill();
+ g.fillStyle='#ffd27a';g.beginPath();for(let i=0;i<10;i++){const r=i%2?3:8,an=-Math.PI/2+i*Math.PI/5;g.lineTo(X+Math.cos(an)*r,Y+Math.sin(an)*r)}g.closePath();g.fill()};
+if(typeof mpLegenda==='function'){const _mpLegendaOR=mpLegenda;mpLegenda=function(){let h=_mpLegendaOR();if(G&&G.storia&&G.storia.att)h+='<span><i style="background:#ffd27a;transform:rotate(45deg);width:8px;height:8px;display:inline-block;margin-right:6px"></i>La tua storia</span>';return h}}
+function orHTML(){const I=orInfo(),S=ST();if(!I)return'';const o=ORIG.find(x=>x.id===G.origin);let h='<b>'+(o?o.n:'')+'</b><br><b style="color:#ffd27a">'+I.r[0]+'.</b> '+I.r[1];
+ if(S.c<I.c.length){const C=I.c[S.c];h+='<br>Capitolo '+(S.c+1)+' di '+I.c.length+': <b>'+C.t+'</b>. '+(S.att?'Segnato sulla mappa con una stella.':'Arriverà dal giorno '+OR_GIORNI[S.c]+'.')}else h+='<br>La tua storia è compiuta.';return h}
+if(typeof pnHTML==='function'){const _pnHTMLOR=pnHTML;pnHTML=function(){let h=_pnHTMLOR();if(!orInfo())return h;const i=h.lastIndexOf('</div>');return h.slice(0,i)+pnRiquadro('La tua storia',orHTML(),pnBottone('m','Mappa'))+h.slice(i)}}
+const _renderMenuOR=renderMenu;renderMenu=function(){_renderMenuOR();if(mTab!=='d'||!orInfo())return;const b=$('mbody');if(b)b.insertAdjacentHTML('afterbegin','<h3>Origine e storia</h3><div class="cb">'+orHTML()+'</div>')};
+const OR_DA={Le:'dalle',La:'dalla',I:'dai',Il:'dal'};
+for(const o of ORIG){const I=OR[o.id];if(!I||!BIOME[I.b])continue;o.d+=' Parti '+BIOME[I.b].n.replace(/^(Le|La|I|Il) /,(m,a)=>OR_DA[a]+' ')+'. '+I.r[0]+': '+I.r[1]}
+
+window.__dbg=Object.assign(window.__dbg||{},{ST,OR,orApri,orArriva,orChiudi,orEffetti,orPartenza});
+
+</script>
+<script>
+/* Il Sussurro di Pale: origini2.js
+   Quattro origini nuove (scelte di Giacomo), con lo stesso schema di origini.js: partenza, relazioni,
+   regola per tutta la vita e storia personale in tre capitoli. Si aggiungono a ORIG (il menu iniziale ne
+   propone tre a caso tra tutte) e a OR. Doni di partenza in applyOrigin.
+   - Barghast in esilio (D'riss), Prete di Fener (Telas), Pescatore del lago Azur (Serc),
+     Figlia di una casata decaduta (Thyr).
+   - L'Anello di famiglia (della Figlia della casata) è una reliquia che esiste solo per lei: sta in REL
+     ma non in RK. */
+
+ORIG.push(
+ {id:'bar',n:'Barghast in esilio',w:['driss'],d:"D'riss. Cacciato dal clan della Faccia Bianca. Un'ascia e la pelle dipinta."},
+ {id:'fen',n:'Prete di Fener',w:['telas'],d:'Telas. Servo del Cinghiale della guerra. Una cotta di maglia vecchia e una preghiera sola.'},
+ {id:'pes',n:'Pescatore del lago Azur',w:['serc'],d:'Serc. Hai visto qualcosa sotto l’acqua, e da allora le tempeste ti obbediscono.'},
+ {id:'cas',n:'Figlia di una casata decaduta',w:['thyr'],d:'Thyr. Un nome antico di Darujhistan, un anello di famiglia e molti debiti.'});
+Object.assign(OR,{
+ bar:{b:1,fz:{rhivi:-10,moranth:10},r:['Pelle dipinta','+25 vita massima, e in mischia subisci il 20% in meno. Ma le magie ti costano il 20% in più.'],
+  nem:'Tarka della Faccia Bianca',c:[
+  {g:2,k:'incontro',t:'Il messaggero del clan',x:['Un ragazzo con il volto dipinto di bianco ti aspetta su una roccia. Ha il tuo vecchio coltello in mano.','“Il clan dice: torna e paga il prezzo del sangue. O non tornare, e il clan verrà da te.”'],
+   s:[['Paga il prezzo del sangue (40)',[['monete',-40],['caccia',-10]],'Il ragazzo conta le monete, poi ti restituisce il coltello.',40],['Rifiuta',[['fama',3]],'Il ragazzo sputa per terra e se ne va correndo.']]},
+  {g:5,k:'scontro',t:'I fratelli di sangue',x:['Guerrieri dipinti di bianco. Uno di loro era tuo fratello di latte.'],sq:{barghast:3,stregone:1},capo:['barghast','Il fratello di sangue'],p:[['monete',50],['vita',5]]},
+  {g:9,k:'boss',t:'Tarka della Faccia Bianca',x:['Il capo del clan è venuto di persona. Non parla. I Barghast non parlano, prima.'],boss:['capobanda','Tarka della Faccia Bianca'],p:[['reliquia'],['fama',8]]}]},
+ fen:{b:6,fz:{impero:10},r:['Il Cinghiale','Fai il 25% di danni in più ai nemici vicini. Ma la guerra non conosce pace: le cure ti guariscono il 25% in meno.'],
+  nem:'il Gran Sacerdote del Cinghiale Nero',c:[
+  {g:2,k:'incontro',t:'La sfida',x:['Un guerriero con il simbolo del Cinghiale ti sbarra la strada. “Un prete di Fener non rifiuta una sfida.”'],
+   s:[['Accetta la sfida',[['fama',5],['vita',-5]],'Vinci, ma ti lascia un segno che non va via.'],['Rifiuta',[['fama',-5]],'Il guerriero ride. Il Cinghiale, forse, no.']]},
+  {g:5,k:'scontro',t:'I campioni del Cinghiale Nero',x:['Un culto rinnegato di Fener: preghiere storte e asce dritte.'],sq:{soldato:3,seti:1},capo:['seti','Il Campione del Cinghiale Nero'],p:[['monete',50],['fama',4]]},
+  {g:9,k:'boss',t:'Il Gran Sacerdote',x:['Il Gran Sacerdote del Cinghiale Nero dice che Fener ha cambiato padrone. Vuole dimostrarlo su di te.'],boss:['castellano','Il Gran Sacerdote del Cinghiale Nero'],p:[['reliquia'],['dono']]}]},
+ pes:{b:6,fz:{darujhistan:10},r:['Figlio della tempesta','Quando piove le magie fanno il 30% in più e il potere si ricarica il doppio. Ma sulla terra sei lento: ti muovi il 10% più piano.'],
+  nem:'ciò che dorme sotto il lago',c:[
+  {g:2,k:'incontro',t:'La voce dall’acqua',x:['Di notte, sulla riva, l’acqua ti chiama per nome. Non è la prima volta.'],
+   s:[['Rispondi',[['segreti',3],['caccia',5]],'L’acqua ti racconta cose che nessun uomo dovrebbe sapere.'],['Tappati le orecchie',[],'La voce tace. Per stanotte.']]},
+  {g:5,k:'scontro',t:'Gli annegati',x:['Escono dall’acqua camminando. Non respirano.'],sq:{elementale:2,sanguisuga:2},capo:['elementale','L’Annegato'],p:[['monete',40],['segreti',2]]},
+  {g:9,k:'boss',t:'Ciò che dorme sotto il lago',x:['Il lago si apre come una bocca. Quello che sale è più vecchio di Darujhistan.'],boss:['demone','Ciò che dorme sotto il lago'],p:[['reliquia'],['dono']]}]},
+ cas:{b:6,fz:{darujhistan:15,gilda:-10},r:['Educata a corte','Riconosci ogni reliquia appena la vedi, e porti l’anello di famiglia. Ma la casata ti ha lasciato 100 monete di debiti: metà di quello che guadagni va a pagarli.'],
+  nem:'la casata Orsenna',c:[
+  {g:2,k:'incontro',t:'Un invito a palazzo',x:['Un biglietto profumato: la casata Orsenna dà un ricevimento. Ti invitano, per ridere di te o per ucciderti.'],
+   s:[['Vai, con il vestito buono (30)',[['monete',-30],['fz','darujhistan',15],['fama',3]],'Balli, sorridi, e ascolti. Gli Orsenna vogliono il tuo nome cancellato.',30],['Non andare',[],'Un invito rifiutato, a Darujhistan, è una dichiarazione.']]},
+  {g:5,k:'scontro',t:'I sicari degli Orsenna',x:['Lame pagate bene, da gente che non si sporca le mani.'],sq:{assassino:3},capo:['assassino','Il sicario degli Orsenna'],p:[['monete',60]]},
+  {g:9,k:'boss',t:'Il capo della casata',x:['Il capo della casata Orsenna è venuto a chiudere il conto di persona, con le sue guardie migliori.'],boss:['maestro','Il capo della casata Orsenna'],p:[['monete',150],['fz','darujhistan',20],['fama',8]]}]}});
+const OR2_DA={Le:'dalle',La:'dalla',I:'dai',Il:'dal'};
+for(const o of ORIG){if(!['bar','fen','pes','cas'].includes(o.id))continue;const I=OR[o.id];o.d+=' Parti '+BIOME[I.b].n.replace(/^(Le|La|I|Il) /,(m,a)=>OR2_DA[a]+' ')+'. '+I.r[0]+': '+I.r[1]}
+REL.anellofamiglia={n:'Anello di famiglia',d:'+10% danni, e i mercanti ti fanno il 10% di sconto.'};
+
+/* ---------- doni di partenza ---------- */
+const _applyOriginO2=applyOrigin;applyOrigin=function(o){_applyOriginO2.apply(this,arguments);if(window.ST_NO)return;
+ if(o.id==='bar')G.inv.m.sharper=(G.inv.m.sharper||0)+1;
+ if(o.id==='fen'){G.inv.f.cura=(G.inv.f.cura||0)+1;G.idf.cura=1}
+ if(o.id==='pes')G.coins+=20;
+ if(o.id==='cas'){G.bag.push('anellofamiglia');G.relId.anellofamiglia=1;G.pres=G.pres||{a:[],via:[],q:[],rango:0,ok:0};G.pres.debito=(G.pres.debito||0)+100}};
+
+/* ---------- le regole ---------- */
+const _recalcO2=recalc;recalc=function(){_recalcO2.apply(this,arguments);if(!P||!G)return;if(orR('bar'))P.mhp+=25;if(orR('pes'))P.spd*=.9};
+const _hurtPlayerO2=hurtPlayer;hurtPlayer=function(d,who){if(orR('bar')&&ents.some(e=>e.team==='e'&&!e.dead&&dist(e,P)<34))d*=.8;return _hurtPlayerO2.call(this,d,who)};
+const _castO2=cast;cast=function(slot){const id=G&&G.eq[slot];if(!orR('bar')||!id||!W[id])return _castO2.apply(this,arguments);const w=W[id],c0=w.cost;w.cost=c0*1.2;try{return _castO2.apply(this,arguments)}finally{w.cost=c0}};
+const _dmgO2=dmg;dmg=function(e,a,src){if(orR('fen')&&e&&P&&dist(e,P)<70)a*=1.25;if(G&&hasR('anellofamiglia'))a*=1.1;return _dmgO2.call(this,e,a,src)};
+const _healPO2=healP;healP=function(v){if(orR('fen')&&v>0)v*=.75;return _healPO2(v)};
+const _pwO2=pw;pw=function(){let m=_pwO2();if(orR('pes')&&typeof piove==='function'&&piove())m*=1.3;return m};
+const _priceO2=price;price=function(v){let r=_priceO2(v);if(G&&hasR('anellofamiglia'))r=Math.max(1,Math.round(r*.9));return r};
+const _updateO2=update;update=function(dt){_updateO2(dt);if(!G||!P||state!=='play')return;
+ if(orR('pes')&&typeof piove==='function'&&piove())P.mp=Math.min(P.mmp,P.mp+8*dt);
+ if(orR('cas')&&R()<dt)for(const k of(G.bag||[]).concat(G.rel||[]))G.relId[k]=1};
+
+window.__dbg=Object.assign(window.__dbg||{},{});
+
+</script>
+<script>
+/* Il Sussurro di Pale: capitoli.js
+   Più primi capitoli possibili (scelta di Giacomo). All'inizio di ogni vita si estrae il primo capitolo
+   (CAP, pesi in peso): l'Eco del Tiranno a Majesty Hill (come prima) oppure uno degli altri, che cambiano
+   cosa c'è nella scheggia, dove ti chiama, chi ti aspetta e come finisce.
+   - Il luogo del capitolo è segnato sulla mappa (icona a corona nel colore del capitolo) in una terra
+     sua (bioma), lontano da dove parti. Majesty Hill resta, ma la scheggia non la vuole.
+   - Il nemico finale usa il meccanismo dell'Eco (tipo 'eco': si inginocchia, si chiude con un rito di
+     livello II vicino a lui, e il warren decide il marchio), ma con nome, colori, servitori, frasi e
+     finali suoi. Il marchio e il resto dell'ascesa non cambiano.
+   Stato in G.cap da CAPS(): {k, luogo:{x,y}, fatto}. Salvataggi vecchi: Eco. */
+
+const CAP={
+ eco:{peso:4,t:'L’Eco del Tiranno',chi:'un Tiranno',dove:'Majesty Hill, a Darujhistan'},
+ luna:{peso:2,t:'La scheggia della Luna',chi:'una Luna caduta',nome:'Il Cuore della Luna caduta',col:'#a080ff',bioma:[5,8,2,1],pal:['#20183a','#a080ff','#5020c0'],min:'ombra',dove:'il cratere tra gli alberi neri',
+  intro:['La scheggia nella tua mano non è del Tiranno. È nera, fredda, e pesa più di quanto dovrebbe.','Viene da una Luna caduta, anni fa. Ti tira verso il cratere dove riposa il suo cuore. È segnato sulla mappa.'],
+  arrivo:['Il cratere è pieno di silenzio. Al centro, una pietra nera respira.','La scheggia ti scivola dalla mano. Il Cuore della Luna si apre.'],
+  ban:{'Il gelo si allarga':'La Luna si spezza','Inverno':'Notte senza stelle','Il Tiranno vacilla':'Il Cuore vacilla','Il Tiranno si rialza':'Il Cuore pulsa di nuovo'},
+  fine:{sigillo:'La luce chiude il Cuore come una porta. La pietra nera si fa opaca, e il cratere torna un buco nella foresta.',assorbimento:'Il Cuore ti entra nel petto. Batte due volte, poi al ritmo del tuo. Qualcosa di molto antico guarda il mondo dai tuoi occhi.',frantumazione:'Il Cuore si frantuma in mille schegge che si spargono nella notte. Una ti resta nel palmo, e non smette di pulsare.'}},
+ polvere:{peso:2,t:'Il risveglio della Polvere',chi:'un Imass della Polvere',nome:'Il Primo della Polvere',col:'#e0c080',bioma:[2,0,1,4],pal:['#8a7a5a','#e0d0a0','#a08040'],min:'scheletro',dove:'un tumulo antico nelle colline',
+  intro:['La scheggia sa di terra secca e di ossa. Sotto le colline qualcosa che dormiva da centomila anni si è voltato nel sonno.','Il tumulo dove si sveglia è segnato sulla mappa. Se arriva in piedi, non si fermerà.'],
+  arrivo:['La terra del tumulo si solleva come un respiro. Ossa, pietra, una spada d’osso.','Il Primo della Polvere apre gli occhi vuoti, e ti riconosce dalla scheggia.'],
+  ban:{'Il gelo si allarga':'La polvere si alza','Inverno':'La tempesta di polvere','Il Tiranno vacilla':'Il Primo vacilla','Il Tiranno si rialza':'Il Primo si rialza'},
+  fine:{sigillo:'La luce lo rimanda nel sonno, e la terra si richiude sopra di lui. Dormirà altri centomila anni, forse.',assorbimento:'La polvere ti entra nei polmoni e non ne esce più. Senti la memoria di guerre che nessuno ricorda.',frantumazione:'Il Primo si sbriciola. La sua polvere si sparge sulle colline, e un granello resta nella scheggia.'}},
+ cabal:{peso:2,t:'La successione del Cabal',chi:'un Gran Maestro',nome:'Il Gran Maestro caduto',col:'#e080ff',bioma:[4,6,1],pal:['#3a1050','#e080ff','#a000c0'],min:'cabalista',dove:'una torre bruciata vicino al lago',
+  intro:['La scheggia è un sigillo del T’orrud Cabal, spezzato. Il Gran Maestro è morto, e il suo potere cerca un corpo.','Chi arriva per primo alla torre bruciata (segnata sulla mappa) decide chi comanderà il Cabal. O cosa.'],
+  arrivo:['La torre è vuota, tranne una sedia. Sopra, qualcosa che una volta era un uomo.','Il Gran Maestro caduto alza la testa. “Il mio sigillo. Ridammelo.”'],
+  ban:{'Il gelo si allarga':'Il sigillo brucia','Inverno':'Il Cabal si risveglia','Il Tiranno vacilla':'Il Gran Maestro vacilla','Il Tiranno si rialza':'Il Gran Maestro si rialza'},
+  fine:{sigillo:'Il sigillo si chiude sul Gran Maestro. Il Cabal avrà un capo nuovo, e non sarà lui.',assorbimento:'Il potere del Gran Maestro passa a te. Da qualche parte, in una sala piena di candele, tre maghi si guardano negli occhi.',frantumazione:'Il sigillo esplode in frammenti. Ogni frammento ha un padrone diverso, ora, e nessuno sa chi.'}}};
+
+function CAPS(){if(!G)return null;if(!G.cap)G.cap={k:'eco'};return G.cap}
+function capAlt(){const C=G&&G.cap;return C&&C.k!=='eco'&&!window.ST_NO?CAP[C.k]:null}
+function capScegli(){const S=CAPS();let t=0;for(const k in CAP)t+=CAP[k].peso;let r=R()*t;for(const k in CAP){r-=CAP[k].peso;if(r<=0){S.k=k;break}}if(S.k!=='eco')capLuogo()}
+function capLuogo(){const S=CAPS(),C=CAP[S.k];for(const bi of C.bioma){for(let k=0;k<1500;k++){const tx=8+Math.floor(R()*(WW-16)),ty=8+Math.floor(R()*(WH-16));
+  if(M.b[ty*WW+tx]!==bi||solidAt(tc(tx),tc(ty),9))continue;if(Math.hypot(tc(tx)-P.x,tc(ty)-P.y)<70*T)continue;S.luogo={x:tc(tx),y:tc(ty)};return}}
+ S.k='eco'}
+function capArrivo(){const S=CAPS(),C=CAP[S.k];S.fatto=1;const e=spawnE('eco',S.luogo.x,S.luogo.y-20,{aggro:1,isBoss:1,noElite:1,d:5,ph:1,ab:[]});e.hp=e.mhp=640*(1+.25*(G.day-1));capVeste(e);
+ say(C.arrivo.map(t=>['',t]))}
+function capVeste(e){const C=capAlt();if(!C||!e)return;e.name=C.nome;e.def=Object.assign({},ED.eco,{n:C.nome,pal:P_SHADE(C.pal[0],C.pal[1],C.pal[2])});e.pal=e.def.pal}
+
+/* ---------- agganci ---------- */
+const _updateCAP=update;update=function(dt){_updateCAP(dt);if(!G||!P||!WD||state!=='play'||(window.SIM&&SIM.attivo)||window.ST_NO)return;const S=CAPS();
+ if(!G.flags.capScelto){G.flags.capScelto=1;if(G.day<=1&&!(G.kills>0)&&!(typeof AS==='function'&&AS().cap1)){capScegli();const C=capAlt();if(C){banner('Il primo capitolo: '+C.t,'Segnato sulla mappa');say(C.intro.map(t=>['La scheggia',t]));logR('Il primo capitolo: '+C.t+'. '+C.intro[1],'#f0d890')}}}
+ const C=capAlt();if(C&&S.luogo&&!S.fatto&&!G.dg&&!DQ.length&&Math.hypot(P.x-S.luogo.x,P.y-S.luogo.y)<120&&!(typeof AS==='function'&&AS().cap1))capArrivo()};
+// Majesty Hill non è il posto giusto, se la scheggia è di un altro
+const _finaleCAP=finale;finale=function(p){const C=capAlt();if(C){say([['','La collina di Majesty è silenziosa. La scheggia non vuole questo posto: ti tira verso '+C.dove+'.']]);return}return _finaleCAP.apply(this,arguments)};
+// nomi, frasi e servitori del capitolo
+const _spawnECAP=spawnE;spawnE=function(type,x,y,o){const C=capAlt();if(C&&type==='spettro'&&ents.some(e=>e.type==='eco'&&!e.dead))type=C.min;const e=_spawnECAP.call(this,type,x,y,o);if(C&&e&&type==='eco')capVeste(e);return e};
+const _bannerCAP=banner;banner=function(a,s){const C=capAlt();if(C&&C.ban&&C.ban[a])a=C.ban[a];return _bannerCAP(a,s)};
+const _endingCAP=ending;ending=function(k){const C=capAlt();if(!C||!C.fine||!C.fine[k]||typeof ENDS==='undefined'||!ENDS[k])return _endingCAP.apply(this,arguments);
+ const old=ENDS[k],s0=say;ENDS[k]=[old[0],C.fine[k]];say=(lines,cb)=>s0(lines.map(l=>Array.isArray(l)&&typeof l[1]==='string'?[l[0],l[1].replace('a un Tiranno','a '+C.chi)]:l),cb);
+ try{return _endingCAP.apply(this,arguments)}finally{ENDS[k]=old;say=s0}};
+if(typeof ascReq==='function'){const _ascReqCAP=ascReq;ascReq=function(r){const q=_ascReqCAP(r),C=capAlt();if(C)for(const x of q)if(typeof x[0]==='string')x[0]=x[0].replace("l'Eco del Tiranno",C.t.charAt(0).toLowerCase()+C.t.slice(1));return q}}
+if(typeof pnHTML==='function'){const _pnHTMLCAP=pnHTML;pnHTML=function(){let h=_pnHTMLCAP();const C=capAlt();if(C)h=h.split('l’Eco del Tiranno, a Darujhistan').join(C.t.charAt(0).toLowerCase()+C.t.slice(1)+', a '+C.dove);return h}}
+// sulla mappa: il luogo del capitolo
+const _drawMapCAP=drawMap;drawMap=function(){_drawMapCAP();const c=$('mapc'),S=G&&G.cap,C=capAlt();if(!c||!C||!S.luogo||S.fatto||G.dg||(typeof paA==='function'&&paA('veggente')))return;
+ const g=c.getContext('2d'),s=3,X=S.luogo.x/T*s,Y=S.luogo.y/T*s;g.fillStyle='#000';g.fillRect(X-8,Y-7,16,13);g.fillStyle=C.col;g.beginPath();g.moveTo(X-7,Y+5);g.lineTo(X-7,Y-4);g.lineTo(X-3,Y);g.lineTo(X,Y-6);g.lineTo(X+3,Y);g.lineTo(X+7,Y-4);g.lineTo(X+7,Y+5);g.closePath();g.fill()};
+if(typeof mpLegenda==='function'){const _mpLegendaCAP=mpLegenda;mpLegenda=function(){let h=_mpLegendaCAP();const C=capAlt(),S=G&&G.cap;if(C&&S.luogo&&!S.fatto)h+='<span><i style="background:'+C.col+'"></i>'+C.t+'</span>';return h}}
+
+window.__dbg=Object.assign(window.__dbg||{},{CAPS,CAP,capScegli,capArrivo,capAlt});
+
+</script>
+<script>
+/* Il Sussurro di Pale: abisso.js
+   Dungeon profondi (scelte di Giacomo: un Abisso per mondo, terre diverse per fascia, regole di piano,
+   bottino che vale la discesa, pietre di ritorno ogni 5 piani).
+   - In ogni mondo c'è un luogo nuovo, l'Abisso (POI 'abisso', messo da un generatore a seme proprio).
+     Non ha fondo: i piani vanno a fasce di AB_FASCIA, ognuna con la sua terra (AB_TERRE: nemici, tipo
+     di pianta), e in fondo a ogni fascia un guardiano.
+   - Battuto il guardiano si accende una pietra di ritorno: puoi risalire, e la prossima volta riparti
+     dal piano dopo (G.abisso.pietra). Tra una pietra e l'altra non c'è modo di risalire.
+   - Ogni piano che non è di un guardiano ha a volte una regola sua (AB_REGOLE): buio totale, allagato,
+     warren soffocati, il tempo che stringe, stanze piene di forzieri e di trappole.
+   - Più scendi, più il pericolo sale (BIOME[9].d) e più valgono forzieri e guardiani: i guardiani
+     lasciano un forziere, spesso un frammento o un cuore di warren, e a volte una delle tre reliquie
+     che esistono solo laggiù (AB_REL).
+   - Record della vita in G.abisso.max, di sempre in META.abisso; il Diario e la mappa li mostrano.
+   Usa genDungeon e il meccanismo dei sotterranei (Z.over, exitDungeon); G.dg.abisso=1. */
+
+const AB_FASCIA=5;
+const AB_TERRE=[
+ {n:'Le cripte senza nome',k:'catacombe',u:{scheletro:3,spettro:2,negromante:1,ratto:1},g:'guardiano'},
+ {n:'Il ghiaccio dei Jaghut',k:'jaghut',u:{elementale:3,spettro:1,scheletro:2,tlan:1},g:'ossaio'},
+ {n:'Le rovine dei Tiste Andii',k:'catacombe',u:{ombra:3,tiste:2,demone:0,cabalista:1},g:'demone'},
+ {n:'Le caverne del gas',k:'fogne',u:{sanguisuga:2,ratto:2,ragno:2,germoglio:1},g:'reginaragni'},
+ {n:'Il warren del Caos',k:'catacombe',u:{germoglio:3,aptorian:2,sacerdote:1,cenere:1},g:'arcimago'}];
+const AB_REGOLE={buio:['Buio totale','La luce arriva a due passi.'],allagato:['Allagato','L’acqua ti arriva alle ginocchia: ti muovi più piano.'],
+ soffocato:['Warren soffocati','Le magie fanno il 30% in meno, ma il caos non sale.'],tempo:['Il tempo stringe','Ogni venti secondi arriva un’ondata, finché non scendi.'],
+ forzieri:['Stanze del tesoro','Un forziere in ogni stanza. Quasi tutti hanno una trappola.']};
+const AB_P_REGOLA=.35;
+const AB_REL={occhioabisso:{n:'Occhio dell’Abisso',d:'Sottoterra fai il 20% di danni in più.'},cuorepietra:{n:'Cuore di pietra jaghut',d:'+25 vita massima.'},lacrima:{n:'Lacrima di Madre Oscurità',d:'Sottoterra il potere si ricarica il doppio.'}};
+Object.assign(REL,AB_REL);   // non stanno in RK: non si comprano e non si trovano in superficie
+
+function AB(){if(!G)return null;if(!G.abisso)G.abisso={pietra:0,max:0,rel:[]};return G.abisso}
+function abTerra(d){return AB_TERRE[Math.floor((d-1)/AB_FASCIA)%AB_TERRE.length]}
+function abGuardiano(d){return d%AB_FASCIA===0}
+function abPoi(){return WD&&WD.pois.find(p=>p.type==='abisso')}
+
+/* ---------- nel mondo ---------- */
+const _genWorldAB=genWorld;
+genWorld=function(seed){const D=_genWorldAB(seed),r=mulberry((seed*31+97)>>>0),m=D.m;
+ const walk=t=>!SOLID[t]||t===15,reach=new Uint8Array(WW*WH),q=[D.start.y*WW+D.start.x];reach[q[0]]=1;
+ while(q.length){const i=q.pop(),x=i%WW,y=(i/WW)|0;for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const X=x+dx,Y=y+dy;if(X<0||Y<0||X>=WW||Y>=WH)continue;const j=Y*WW+X;if(!reach[j]&&walk(m.t[j])){reach[j]=1;q.push(j)}}}
+ for(const biomi of[[2,8],[0,1,5,7]])for(let k=0;k<4000;k++){const x=6+Math.floor(r()*(WW-12)),y=9+Math.floor(r()*(WH-18)),i=y*WW+x;
+  if(!biomi.includes(m.b[i])||!reach[i])continue;const t=m.t[i];if(t!==0&&t!==7&&t!==3)continue;
+  if(D.pois.some(p=>Math.hypot(p.x-x,p.y-y)<12)||Math.hypot(x-D.start.x,y-D.start.y)<40)continue;
+  for(let yy=-2;yy<=2;yy++)for(let xx=-2;xx<=2;xx++){const j=(y+yy)*WW+x+xx;if(xx*xx+yy*yy<=5&&m.t[j]!==2&&m.t[j]!==3&&m.b[j]!==3)m.t[j]=0}
+  D.pois.push({id:D.pois.length,x,y,biome:m.b[i],type:'abisso'});return D}
+ return D};
+Object.assign(POIN,{abisso:'l’Abisso'});
+if(typeof MP!=='undefined'){MP.abisso=['L’Abisso','#ff4060','abisso','Un pozzo senza fondo, a fasce di cinque piani. In fondo a ogni fascia un guardiano e una pietra di ritorno.'];
+ MP_IC.abisso=["...#####...","..#ooooo#..",".#ooo#ooo#.","#oo#####oo#","#o##...##o#","#o#.....#o#","#o##...##o#","#oo#####oo#",".#ooo#ooo#.","..#ooooo#..","...#####..."]}
+const _setupPoiAB=setupPoiNpcs;setupPoiNpcs=function(){_setupPoiAB();const p=abPoi();if(!p)return;const X=tc(p.x),Y=tc(p.y);
+ decor.push({k:'stairs',x:X,y:Y});npcs.push({id:'ab'+p.id,poi:p,name:'L’Abisso',x:X,y:Y,hidden:1,done:1,label:'Scendi',talk:()=>abParla(p)})};
+function abParla(p){const A=AB(),ch=[['Scendi dal primo piano',()=>later(.01,()=>enterDungeon(p,1))]];
+ if(A.pietra>0)ch.unshift(['Riparti dal piano '+(A.pietra+1)+' (pietra di ritorno)',()=>later(.01,()=>enterDungeon(p,A.pietra+1))]);ch.push(['Non ora',()=>{}]);
+ say([['','Un pozzo nella roccia, largo come una piazza. Una scala gira lungo le pareti e scende oltre la luce.'],['',A.max?'Sei sceso fino al piano '+A.max+'. Più giù, dicono, la pietra comincia a ricordare.':'Dicono che non abbia fondo. Dicono anche che chi scende torna diverso, se torna.'],{who:'',text:'Scendi?',ch}])}
+
+/* ---------- i piani ---------- */
+const _enterDungeonAB=enterDungeon;enterDungeon=function(p,depth){if(!p||p.type!=='abisso')return _enterDungeonAB.apply(this,arguments);if(state!=='play')return;
+ const first=!G.dg,A=AB(),Tr=abTerra(depth),guard=abGuardiano(depth);
+ if(first)Z.over={M,ents:ents.filter(e=>!e.merc&&!e.sister),items,chests,npcs,decor,chunk:chunkC,px:P.x,py:P.y+18};
+ abPulisci();
+ const D=genDungeon(G.seed+p.id*131+depth*7+991,Tr.k);BIOME[9].d=1.6+.5*depth;
+ M=D.m;chunkC=new Map();ents=ents.filter(e=>e.merc||e.sister);items=[];chests=[];npcs=[];decor=[];areas=[];projs=[];fx=[];
+ const regola=!guard&&depth>1&&R()<AB_P_REGOLA?pick(Object.keys(AB_REGOLE)):null;
+ G.dg={poi:p.id,depth,kind:Tr.k,max:9999,abisso:1,regola};Z.dgName='L’Abisso, piano '+depth;curB=-1;cam.fx=null;
+ A.max=Math.max(A.max,depth);if(META){META.abisso=Math.max(META.abisso||0,depth);saveMeta()}
+ P.x=tc(D.start.cx);P.y=tc(D.start.cy)+8;for(const e of ents){const q=near(P.x,P.y,20);e.x=q[0];e.y=q[1]}
+ // si risale solo dal primo piano, o dalla pietra di un guardiano battuto
+ if(depth===1||depth===A.pietra+1&&A.pietra>0){decor.push({k:'stairs_up',x:tc(D.start.cx),y:tc(D.start.cy)-10});npcs.push({id:'up',name:depth===1?'Scala':'Pietra di ritorno',x:tc(D.start.cx),y:tc(D.start.cy)-10,hidden:1,done:1,shrine:depth===1?null:'#ff6080',label:'Risali',talk:()=>say([['',depth===1?'La scala sale verso la luce.':'La pietra di ritorno è ancora calda. Ti porterebbe in superficie.'],{who:'',text:'Risali?',ch:[['Risali in superficie',()=>later(.01,abEsci)],['Resta',()=>{}]]}])})}
+ const tab=Tr.u,ro=D.rooms;Z.abRooms=ro;  // le stanze, per abisso2.js
+ ro.forEach((o,i)=>{decor.push({k:'fire',x:tc(o.x)+4,y:tc(o.y)+4});if(i===0)return;const last=i===ro.length-1;
+  if(last&&guard){const g=makeBoss(Tr.g,tc(o.cx),tc(o.cy),{extra:pick(ABX),d:BIOME[9].d});g.name=(BK[Tr.g]?BK[Tr.g].n:eName(g))+', custode del piano '+depth;g.mhp*=1+.12*depth;g.hp=g.mhp;g.abG=depth;
+   g.onDeath=()=>abGuardianoVinto(depth,o);banner(Z.dgName,'Il guardiano della fascia ti aspetta');return}
+  if(last){abScala(o,p,depth);return}
+  const n=ri(2,3+Math.min(depth,8));for(let k=0;k<n;k++){const x=tc(o.x+1+Math.floor(R()*(o.w-2))),y=tc(o.y+1+Math.floor(R()*(o.h-2)));const t=wpick(Object.fromEntries(Object.entries(tab).filter(e=>e[1]>0)));spawnE(t,x,y,{noElite:false,d:BIOME[9].d})}
+  const cid='ab'+depth+'_'+i+'_'+G.day;if(regola==='forzieri'||R()<.3+.02*depth)chests.push({id:cid,x:o.cx+1,y:o.cy,trap:regola==='forzieri'?R()<.75:R()<.25})});
+ if(regola==='buio')Z.boost=(Z.boost||0)+.15;Z.abT=20;
+ banner(Z.dgName,Tr.n+(regola?' · '+AB_REGOLE[regola][0]:'')+(guard?' · guardiano':''));if(regola)logR('L’Abisso, piano '+depth+': '+AB_REGOLE[regola][0]+'. '+AB_REGOLE[regola][1],'#ff8090');sfx('rumble');reveal(P.x,P.y,regola==='buio'?2:6)};
+function abScala(o,p,depth){decor.push({k:'stairs',x:tc(o.cx),y:tc(o.cy)});npcs.push({id:'down',name:'Scala',x:tc(o.cx),y:tc(o.cy),hidden:1,done:1,label:'Scendi',
+ talk:()=>say([['',abGuardiano(depth+1)?'Dal basso sale un respiro lento. Qualcosa sorveglia la fine di questa fascia.':'La scala scende ancora. L’aria cambia odore.'],{who:'',text:'Scendi?',ch:[['Scendi',()=>later(.01,()=>enterDungeon(p,depth+1))],['Non ora',()=>{}]]}])})}
+function abGuardianoVinto(depth,o){const A=AB(),p=abPoi();A.pietra=Math.max(A.pietra,depth);chests.push({id:'abg'+depth+'_'+G.day,x:o.cx,y:o.cy,tana:1});
+ if(typeof ascFama==='function')ascFama(3+Math.floor(depth/5));
+ const premi=[];if(R()<.5&&typeof fragment==='function'){fragment();premi.push('un frammento di warren')}
+ if(depth>=10&&R()<.35&&G.arc){G.arc.cuori=(G.arc.cuori||0)+1;premi.push('un cuore di warren')}
+ const nuove=Object.keys(AB_REL).filter(k=>!A.rel.includes(k));if(nuove.length&&R()<.25+.05*Math.floor(depth/5)){const k=pick(nuove);A.rel.push(k);G.bag.push(k);G.relId[k]=1;premi.push(AB_REL[k].n)}
+ // la pietra di ritorno, e la scala per la fascia dopo
+ decor.push({k:'stairs_up',x:tc(o.cx)-24,y:tc(o.cy)});npcs.push({id:'pietra',name:'Pietra di ritorno',x:tc(o.cx)-24,y:tc(o.cy),hidden:1,done:1,shrine:'#ff6080',label:'Risali',talk:()=>say([['','La pietra di ritorno si è accesa. La prossima volta ripartirai dal piano '+(depth+1)+'.'],{who:'',text:'Risali?',ch:[['Risali in superficie',()=>later(.01,abEsci)],['Resta',()=>{}]]}])});
+ if(p)abScala({cx:o.cx+2,cy:o.cy},p,depth);
+ banner('Il guardiano è caduto','Pietra di ritorno accesa'+(premi.length?' · '+premi.join(', '):''));logR('L’Abisso: hai battuto il guardiano del piano '+depth+'. La pietra di ritorno si è accesa'+(premi.length?'. Trovi '+premi.join(', '):'')+'.','#ff8090');saveRun()}
+function abPulisci(){if(G.dg&&G.dg.regola==='buio')Z.boost=Math.max(0,(Z.boost||0)-.15)}
+function abEsci(){abPulisci();exitDungeon()}
+const _exitDungeonAB=exitDungeon;exitDungeon=function(){abPulisci();return _exitDungeonAB.apply(this,arguments)};
+
+/* ---------- regole di piano e reliquie ---------- */
+const _updateAB=update;update=function(dt){_updateAB(dt);if(!G||!P||state!=='play'||!G.dg||!G.dg.abisso)return;const r=G.dg.regola;
+ if(r==='allagato')P.slowT=Math.max(P.slowT||0,.2);
+ if(r==='tempo'){Z.abT=(Z.abT||20)-dt;if(Z.abT<=0){Z.abT=20;const Tr=abTerra(G.dg.depth);for(let i=0;i<3+Math.floor(G.dg.depth/4);i++){const q=near(P.x+rnd(-140,140),P.y+rnd(-140,140),30);const t=wpick(Object.fromEntries(Object.entries(Tr.u).filter(e=>e[1]>0)));spawnE(t,q[0],q[1],{aggro:1,d:BIOME[9].d})}banner('Il tempo stringe','Un’ondata sale dal buio')}}
+ if(hasR('lacrima'))P.mp=Math.min(P.mmp,P.mp+8*dt)};
+const _pwAB=pw;pw=function(){let m=_pwAB();if(G&&G.dg&&G.dg.abisso&&G.dg.regola==='soffocato')m*=.7;if(G&&G.dg&&hasR('occhioabisso'))m*=1.2;return m};
+const _addChaosAB=addChaos;addChaos=function(v){if(v>0&&G&&G.dg&&G.dg.regola==='soffocato')return;return _addChaosAB(v)};
+const _recalcAB=recalc;recalc=function(){_recalcAB.apply(this,arguments);if(P&&G&&hasR('cuorepietra'))P.mhp+=25};
+
+/* ---------- dove si legge ---------- */
+if(typeof mpStato==='function'){const _mpStatoAB=mpStato;mpStato=function(p){const o=_mpStatoAB(p);if(p&&p.type==='abisso'&&Array.isArray(o)){const A=AB();o.length=0;o.push(A.max?'Sei sceso fino al piano '+A.max+'.':'Non ci sei ancora sceso.');if(A.pietra)o.push('Pietra di ritorno al piano '+A.pietra+': riparti dal '+(A.pietra+1)+'.')}return o}}
+const _renderMenuAB=renderMenu;renderMenu=function(){_renderMenuAB();if(mTab!=='diario'||!META||!META.abisso)return;const b=$('mbody');if(!b)return;
+ b.insertAdjacentHTML('beforeend','<h3>L’Abisso</h3><div class="cb">Il piano più profondo che hai raggiunto, in tutte le tue vite: <b>'+META.abisso+'</b>. Le terre: '+AB_TERRE.map((t,i)=>'piani '+(i*AB_FASCIA+1)+'-'+(i*AB_FASCIA+AB_FASCIA)+' '+t.n.toLowerCase()).join(', ')+', poi da capo, più cattive.</div>')};
+
+window.__dbg=Object.assign(window.__dbg||{},{AB,abPoi,abTerra,abGuardianoVinto,AB_REL,AB_REGOLE});
+
+</script>
+<script>
+/* Il Sussurro di Pale: abisso2.js
+   Stanze speciali nell'Abisso. Su un piano su due circa (AS_P), mai al primo né su quelli dei guardiani,
+   una stanza del piano diventa speciale (AS_STANZE: prigioniero, mercante del sottosuolo, altare spezzato,
+   tesoro sorvegliato, statua dell'enigma). I nemici di quella stanza spariscono, e un avviso nel
+   registro dice che c'è qualcosa sul piano, senza dire dove.
+   - Prigioniero: lo liberi; di solito ti segue (un mercenario che ti aspetta al covo) o ti dice un
+     segreto; una volta su tre è una trappola.
+   - Mercante del sottosuolo: glifi, reliquie sconosciute, fiale e munizioni, a prezzi del sottosuolo.
+   - Altare spezzato: un dio offre un patto (patti.js), o se non può una preghiera che ti rimette in
+     sesto e calma il caos, una volta sola.
+   - Tesoro sorvegliato: due forzieri e un guardiano d'élite con un nome.
+   - Statua dell'enigma: un indovinello (AS_ENIGMI, risposte mescolate); giusto: un forziere e segreti;
+     sbagliato: un'esplosione e un'imboscata.
+   Stato del piano in G.dg.speciale; Z.asForza sceglie il tipo (per i test). */
+
+const AS_P=.45;
+const AS_STANZE={prigioniero:'Qualcuno chiede aiuto, da qualche parte su questo piano.',mercante:'Odore di spezie e di lampada a olio. Quaggiù?',altare:'Un dio ascolta, su questo piano. Lo senti nelle ossa.',
+ tesoro:'Qualcosa luccica nel buio, e qualcosa lo sorveglia.',enigma:'Una voce di pietra recita qualcosa, sempre la stessa cosa.'};
+const AS_NOMI=['Vesk il Cartografo','Irna dalle Mani Legate','un soldato senza nome','Molle, contrabbandiere','una sacerdotessa senza dio','Tarn il Minatore'];
+const AS_ENIGMI=[['Più ne togli, più diventa grande.',['Un buco','Un’ombra','Il silenzio']],['Ha città senza case, fiumi senza acqua, foreste senza alberi.',['Una mappa','Un sogno','Un warren']],
+ ['Chi la fa non la vuole, chi la compra non la usa, chi la usa non la vede.',['Una bara','Una spada','Una maschera']],['Cammina senza gambe e piange senza occhi.',['Una nuvola','Un fantasma','Un fiume']],
+ ['Basta nominarlo per romperlo.',['Il silenzio','Un patto','Uno specchio']],['Più è fresco, più è caldo.',['Il pane','Il fuoco','Il sangue']]];
+
+const _enterDungeonAS=enterDungeon;enterDungeon=function(p,depth){const r=_enterDungeonAS.apply(this,arguments);
+ if(G&&G.dg&&G.dg.abisso&&G.dg.depth===depth&&depth>1&&!abGuardiano(depth)){const k=Z.asForza||(R()<AS_P?pick(Object.keys(AS_STANZE)):null);if(k)asPiazza(k,depth)}Z.asForza=null;return r};
+function asPiazza(k,depth){const ro=Z.abRooms||[];if(ro.length<3)return;const o=ro[1+Math.floor(R()*(ro.length-2))],X=tc(o.cx),Y=tc(o.cy);
+ for(const e of ents)if(e.team==='e'&&!e.dead&&e.x>tc(o.x)-8&&e.x<tc(o.x+o.w)+8&&e.y>tc(o.y)-8&&e.y<tc(o.y+o.h)+8)e.dead=1;
+ G.dg.speciale=k;Z.asStanza={x:X,y:Y};logR('L’Abisso, piano '+depth+': '+AS_STANZE[k],'#ff9fb0');
+ if(k==='prigioniero'){const nome=pick(AS_NOMI);npcs.push({id:'asp',name:nome,x:X,y:Y,spr:'hood',pal:P_HOOD('#5a5048','#3a3430','#d8c8b0'),lying:1,talk:()=>asPrigioniero(nome,X,Y,depth)})}
+ if(k==='mercante')npcs.push({id:'asm',name:'Mercante del sottosuolo',x:X,y:Y,spr:'merc',pal:P_MERC('#3a2a4a'),talk:()=>asMercante(depth)});
+ if(k==='altare')npcs.push({id:'asa',name:'Altare spezzato',x:X,y:Y,shrine:'#ff6080',talk:()=>asAltare()});
+ if(k==='tesoro'){for(const dx of[-14,14])chests.push({id:'ast'+depth+dx+'_'+G.day,x:o.cx+(dx<0?-1:1),y:o.cy,tana:1});const q=near(X,Y+20,20),g=spawnE(wpick(Object.fromEntries(Object.entries(abTerra(depth).u).filter(e=>e[1]>0))),q[0],q[1],{elite:1,d:BIOME[9].d+1,noPort:1});
+  g.name='Il guardiano del tesoro';g.mhp*=2;g.hp=g.mhp;g.dmg*=1.3}
+ if(k==='enigma'){const E0=pick(AS_ENIGMI);Z.asEnigma=E0;npcs.push({id:'ase',name:'Statua che parla',x:X,y:Y,shrine:'#c0c0d0',stone:1,talk:()=>asEnigma(E0,X,Y,depth)})}}
+function asVia(id){const n=npcs.find(x=>x.id===id);if(n){n.gone=1;n.done=1}}
+function asPrigioniero(nome,X,Y,depth){say([[nome,'Ti prego. Le catene sono vecchie, basta un colpo.'],{who:nome,text:'Lo liberi?',ch:[['Liberalo',()=>{asVia('asp');
+  if(R()<.33){const q=near(X,Y,10);const e=spawnE(R()<.5?'soletaken':'aptorian',q[0],q[1],{elite:1,aggro:1,d:BIOME[9].d,noPort:1});later(.3,()=>{banner('Era una trappola','Le catene non erano per lui, ma per gli altri');puff(X,Y,'#ff4060',20)});return}
+  later(.1,()=>say([[nome,'Ti devo la vita. Posso venire con te, o dirti quello che so di quaggiù.'],{who:nome,text:'Cosa scegli?',ch:[
+   ['Vieni con me',()=>{const m=newMerc(Math.min(3,Math.floor(depth/5)));m.status='covo';G.mercs.push(m);logR(mName(m)+' ti aspetterà al covo.','#8ad06a')}],
+   ['Dimmi quello che sai',()=>{gain('segreti',2+Math.floor(depth/5));reveal(P.x,P.y,60);ftext(P.x,P.y-20,'Il piano si rivela','#c0c0ff',10)}]]}]))}],['Lascialo',()=>{}]]}])}
+function asMercante(depth){const r=mulberry(depth*7919+G.day*31+(G.seed||1)),p={id:'asm'+depth+'_'+G.day,type:'mercante',kind:'ambulante',x:null,y:null};
+ const caro=v=>Math.round(v*(1.6+.05*depth));
+ p.stock=[{k:'gl',v:rollGlyph(r),p:caro(55)},{k:'gl',v:rollGlyph(r),p:caro(55)},{k:'r',v:RK[Math.floor(r()*RK.length)],p:caro(75)},{k:'f',v:FK[Math.floor(r()*FK.length)],p:caro(26)},{k:'f',v:'cura',p:caro(26)},{k:'m',v:'cusser',p:caro(MK.cusser.p),q:1}];
+ say([['Mercante del sottosuolo','Quaggiù i prezzi scendono con la luce. Cioè salgono. Comunque, guarda pure.']],()=>later(.05,()=>openShop(p)))}
+function asAltare(){if(typeof paOffri==='function'&&!window.PA_NO&&PAS().a.length<PA_MAX){asVia('asa');later(.05,()=>paOffri('Un altare spezzato nel buio. Anche quaggiù un dio ascolta.'));return}
+ say([['','Un altare spezzato, con le ossa di chi ha pregato prima di te.'],{who:'',text:'Preghi?',ch:[['Prega',()=>{asVia('asa');healP(P.mhp*2);P.chaos=0;P.mp=P.mmp;addHunt(-10);banner('L’altare risponde','Ferite chiuse, caos calmato')}],['Lascialo',()=>{}]]}])}
+function asEnigma(E0,X,Y,depth){const ok=E0[1][0],op=E0[1].slice().sort(()=>R()-.5);
+ say([['Statua che parla','Rispondi e prendi. Sbaglia e resta.'],['Statua che parla',E0[0]],{who:'Statua che parla',text:'Cos’è?',ch:op.map(o=>[o,()=>{asVia('ase');
+  if(o===ok){chests.push({id:'asen'+depth+'_'+G.day,x:Math.floor(X/T),y:Math.floor(Y/T)+1,tana:1});gain('segreti',2);banner('La statua tace','Un forziere si apre nella pietra')}
+  else later(.1,()=>{eboom(X,Y,60,12+3*depth,'#ff4060','una statua offesa');for(let i=0;i<3+Math.floor(depth/4);i++){const q=near(X+rnd(-80,80),Y+rnd(-80,80),20);spawnE(wpick(Object.fromEntries(Object.entries(abTerra(depth).u).filter(e=>e[1]>0))),q[0],q[1],{aggro:1,d:BIOME[9].d})}banner('Risposta sbagliata','La pietra si vendica')})}])}])}
+
+window.__dbg=Object.assign(window.__dbg||{},{asPiazza,AS_STANZE,AS_ENIGMI});
+
+</script>
+<script>if(typeof viaHTML!=='function'||typeof AR!=='function'||typeof IM!=='function'||typeof SZ!=='function'||typeof AS!=='function'||typeof yRaggio!=='function'||typeof DM!=='function'||typeof accendi!=='function'||typeof pnHTML!=='function'||typeof avFormazione!=='function'||typeof cmMerce!=='function'||typeof lgFolla!=='function'||typeof abAlbero!=='function'||typeof rsOccupato!=='function'||typeof coAlba!=='function'||typeof fzAlba!=='function'||typeof prA!=='function'||typeof paA!=='function'||typeof cast2!=='function'||typeof orEffetti!=='function'||typeof capAlt!=='function'||typeof abTerra!=='function'||typeof asPiazza!=='function'||typeof FUS==='undefined'||typeof __dbg==='undefined')window.__showErr('Caricamento incompleto: '+[typeof __dbg,typeof FUS,typeof viaHTML].join(','));</script>
 <script>/* se il telefono passa in verticale durante il gioco, si apre il menu: il gioco va in pausa */
 (function(){const mq=matchMedia('(orientation:portrait) and (max-width:600px)');const f=()=>{if(mq.matches&&typeof state!=='undefined'&&state==='play')try{openMenu()}catch(e){}};if(mq.addEventListener)mq.addEventListener('change',f);else if(mq.addListener)mq.addListener(f);setTimeout(f,0)})();</script>
 <script>/* schermo intero: automatico quando inizi o continui un viaggio da un telefono, e a mano dalle Opzioni.
